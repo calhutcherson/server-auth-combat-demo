@@ -49,7 +49,7 @@ function NoEscape.Use(session: Session, slot: number)
 		local trapped: { [Model]: boolean } = {}
 
 		Zones.Create({
-			Name = "JohnDoeNoEscapeVines",
+			Name = "HunterKitNoEscapeVines",
 			At = center,
 			Shape = "Disc",
 			Radius = radius,

@@ -182,7 +182,7 @@ end
 
 -- Damage ----------------------------------------------------------------------------------------
 
-function HitResolver.Damage(hit: Hit): Result
+local function resolveDamage(hit: Hit, visited: { [Model]: true }): Result
 	assert(hit.Amount >= 0 and hit.Amount < math.huge, "Bad damage amount")
 	assert(#hit.Tags > 0, "A hit needs a tag")
 	local interceptable, respectsInvulnerability = true, true
@@ -193,7 +193,9 @@ function HitResolver.Damage(hit: Hit): Result
 	end
 
 	local target = hit.Target
-	if Lifecycle.IsOver() then
+	if visited[target] then
+		return refuse("redirect cycle")
+	elseif Lifecycle.IsOver() then
 		return refuse("round over")
 	elseif not Health.IsAlive(target) then
 		return refuse("not upright")
@@ -219,7 +221,8 @@ function HitResolver.Damage(hit: Hit): Result
 		runHooks(damageHooks, context, "Amount")
 	end
 	if redirected then
-		return HitResolver.Damage(redirected)
+		visited[target] = true
+		return resolveDamage(redirected, visited)
 	elseif context.Cancelled then
 		return refuse(context.Cancelled)
 	end
@@ -234,6 +237,10 @@ function HitResolver.Damage(hit: Hit): Result
 		end
 	end
 	return { Applied = taken > 0, Amount = taken, Reason = nil }
+end
+
+function HitResolver.Damage(hit: Hit): Result
+	return resolveDamage(hit, {})
 end
 
 -- Applies final damage resistance multiplier after flat bonuses.
@@ -303,7 +310,7 @@ function HitResolver.ClearStun(character: Model, source: Model?, ability: string
 	end
 	local rest, endsAt = {}, 0
 	for _, stun in if source then stuns[character] else {} do
-		if stun.source ~= source or stun.ability ~= ability then
+		if stun.source ~= source or (ability ~= nil and stun.ability ~= ability) then
 			table.insert(rest, stun)
 			endsAt = math.max(endsAt, stun.endsAt)
 		end

@@ -11,7 +11,7 @@ local CharacterBody = require(ServerScriptService.Core.CharacterBody)
 local KitSessions = require(ServerScriptService.Core.KitSessions)
 local KitTools = require(ServerScriptService.ExampleGame.Combat.KitTools)
 
-local MOD_SPEED = "Alana_Auxilium"
+local MOD_SPEED = "SupportKit_Auxilium"
 local P = Config.Passives
 
 type Body = CharacterBody.CharacterBody

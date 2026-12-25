@@ -17,8 +17,8 @@ local TimedEffects = require(ServerScriptService.ExampleGame.Combat.TimedEffects
 local Zones = require(ServerScriptService.ExampleGame.Combat.Zones)
 
 local C = Config.Abilities.Rejuvenare
-local MOD_CAST_SLOW = "Alana_RejuvenareCast"
-local REGEN_EFFECT = "AlanaRegeneration"
+local MOD_CAST_SLOW = "SupportKit_RejuvenareCast"
+local REGEN_EFFECT = "SupportKitRegeneration"
 
 type Body = CharacterBody.CharacterBody
 type Session = KitSessions.Session
@@ -55,7 +55,7 @@ local function spawnHealingPool(at: Vector3, casterChar: Model, casterBody: Body
 	local consumed = false
 	local poolTracker: any = nil
 	poolTracker = Zones.Create({
-		Name = "AlanaRejuvenarePool",
+		Name = "SupportKitRejuvenarePool",
 		At = at,
 		Shape = "Disc",
 		Radius = C.PoolRadius,
@@ -106,7 +106,7 @@ function Rejuvenare.Use(session: Session, slot: number)
 		local dir = KitTools.AimDirection(session.Player, body, C.Range)
 		local origin = body.Root.Position + dir * 2
 		Projectiles.Launch({
-			Name = "AlanaRejuvenareOrb",
+			Name = "SupportKitRejuvenareOrb",
 			Size = Vector3.one * (C.Radius * 2),
 			Color = C.Color,
 			Shape = Enum.PartType.Ball,

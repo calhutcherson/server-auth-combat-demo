@@ -375,7 +375,11 @@ function MoveSim.AimDirection(player: Player): Vector3?
 	local inputs = player:FindFirstChild(Predicted.InputContext)
 	local aim = inputs and inputs:FindFirstChild(Predicted.AimInput) :: InputAction?
 	local direction = if aim then aim:GetState() else nil
-	return if typeof(direction) == "Vector3" and direction.Magnitude > 0.5 then direction.Unit else nil
+	if typeof(direction) ~= "Vector3" then
+		return nil
+	end
+	local mag = direction.Magnitude
+	return if mag > 0.5 and mag < math.huge then direction / mag else nil
 end
 
 -- Subscribes to predicted input events (excludes presses consumed by moves or BasicAttack cooldowns).
@@ -454,7 +458,7 @@ function MoveSim.Allow(root: BasePart, names: { string })
 	local allowed = 0
 	for _, name in names do
 		assert(kitOf[name] == kit, `"{name}" is not a move of {kit}`)
-		allowed += moveBits[name]
+		allowed = bit32.bor(allowed, moveBits[name])
 	end
 	MoveSim.Publish(root, { MoveKit = kit, Allowed = allowed })
 end

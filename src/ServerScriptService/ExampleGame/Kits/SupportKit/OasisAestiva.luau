@@ -45,7 +45,7 @@ function OasisAestiva.Use(session: Session, slot: number)
 
 		local zoneTracker: any = nil
 		zoneTracker = Zones.Create({
-			Name = "AlanaOasisAestiva",
+			Name = "SupportKitOasisAestiva",
 			At = center,
 			Shape = "Ball",
 			Radius = C.Radius,

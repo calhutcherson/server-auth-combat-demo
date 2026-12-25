@@ -14,7 +14,7 @@ local KitTools = require(ServerScriptService.ExampleGame.Combat.KitTools)
 local Status = require(ServerScriptService.ExampleGame.Combat.Statuses).HunterKit
 
 local ID = "BloomingVine"
-local MOD_SLOW = "JohnDoeVineSlow"
+local MOD_SLOW = "HunterKitVineSlow"
 local Config = HunterKit.Abilities.BloomingVine
 local FLAT = Vector3.new(1, 0, 1)
 

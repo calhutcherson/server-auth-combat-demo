@@ -69,6 +69,7 @@ function Zones.Create(zone: Zone, owner: Tracker.Tracker): (Tracker.Tracker, Bas
 	tracker:TrackInstance(part)
 	part.Parent = workspace
 
+	local alive = true
 	local inside: { [Body]: true } = {}
 	local function leave(body: Body)
 		inside[body] = nil
@@ -77,11 +78,15 @@ function Zones.Create(zone: Zone, owner: Tracker.Tracker): (Tracker.Tracker, Bas
 		end
 	end
 	tracker:OnClean(function()
+		alive = false
 		for body in table.clone(inside) do
 			leave(body)
 		end
 	end)
 	tracker:TrackConnection(RunService.PostSimulation:Connect(function()
+		if not alive then
+			return
+		end
 		if zone.Follow then
 			at = zone.Follow() or at
 			place(part, zone, at)
@@ -90,11 +95,17 @@ function Zones.Create(zone: Zone, owner: Tracker.Tracker): (Tracker.Tracker, Bas
 			return
 		end
 		for body in table.clone(inside) do
+			if not alive then
+				return
+			end
 			if CharacterBody.Get(body.Character) ~= body or not zone.Accepts(body) or not isInside(zone, at, body) then
 				leave(body)
 			end
 		end
 		for _, body in CharacterBody.GetAll() do
+			if not alive then
+				return
+			end
 			if not inside[body] and zone.Accepts(body) and isInside(zone, at, body) then
 				inside[body] = true
 				if zone.Enter then
