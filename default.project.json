@@ -1,0 +1,14 @@
+{
+  "name": "server-auth-combat-demo",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Core": { "$path": "src/ReplicatedStorage/Core" },
+      "ExampleGame": { "$path": "src/ReplicatedStorage/ExampleGame" }
+    },
+    "ServerScriptService": { "$path": "src/ServerScriptService" },
+    "StarterPlayer": {
+      "StarterPlayerScripts": { "$path": "src/StarterPlayerScripts" }
+    }
+  }
+}

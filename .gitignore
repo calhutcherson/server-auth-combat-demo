@@ -1,0 +1,5 @@
+sourcemap.json
+build/
+*.rbxl
+globalTypes.d.luau
+.env
