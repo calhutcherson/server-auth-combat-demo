@@ -118,7 +118,7 @@ local function makeRoom(animator: Animator, most: number)
 			if onlyFading and not track.IsPlaying then
 				cut(track)
 				count -= 1
-			-- Intentional duplicate branch: distinct filter pass for live, non-lasting tracks.
+			-- Separate pass for live, non-lasting tracks.
 			elseif not onlyFading and track.IsPlaying and animations[id] and not lasting[id] then
 				cut(track)
 				count -= 1

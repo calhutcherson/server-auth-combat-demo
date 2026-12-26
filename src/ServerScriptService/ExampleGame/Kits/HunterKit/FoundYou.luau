@@ -142,7 +142,7 @@ function FoundYou.Use(session: Session, slot: number)
 					session:EndAbility(ability, "interrupted")
 					return
 				end
-				if not victim:AttachTo(body, Config.CarryOffset) then
+				if not victim:AttachTo(body, Config.CarryOffset, true) then
 					session:EndAbility(ability, "interrupted")
 					return
 				end

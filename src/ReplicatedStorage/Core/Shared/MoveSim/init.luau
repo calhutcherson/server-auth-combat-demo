@@ -1066,7 +1066,7 @@ local function step(player: Player, deltaTime: number)
 			and not isHeld(move.Input :: string)
 		if not free then
 			finish("End")
-		-- Intentional duplicate branch: keep flight termination separate from tap/hold checks below.
+		-- Keep flight exit separate from tap/hold checks below.
 		elseif flight and (get("FuelUsed", 0) >= flight.MaxFuel or (grounded and elapsed >= Predicted.TakeoffTime)) then
 			finish("End")
 		elseif released and move.Tap and elapsed < move.Tap.Time then
@@ -1396,7 +1396,7 @@ local function step(player: Player, deltaTime: number)
 		then math.max((speed + rule(if isChanged then "SpeedAddAfter" else "SpeedAdd")) * scale, 0)
 		else 0
 	humanoid.WalkSpeed = speed
-	humanoid.AutoRotate = not (move ~= nil and move.Holds ~= nil)
+	humanoid.AutoRotate = not isInverted and not (move ~= nil and move.Holds ~= nil)
 
 	-- Jumping ------------------------------------------------------------------------------------------
 	-- Humanoid handles jump execution; apply JumpCooldown only after entering the Jumping state.

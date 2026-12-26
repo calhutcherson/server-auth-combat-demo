@@ -97,11 +97,11 @@ function BasicAttack.Request(player: Player, isHeld: boolean?): boolean
 	elseif not canAttack(player) then
 		return false
 	end
-	combatEvent:FireAllClients(character, "BasicAttack") -- MoveSim already played the animation
 	local onBasicAttack = session.Data.OnBasicAttack :: ((Player, boolean?) -> boolean)?
 	if onBasicAttack and onBasicAttack(player, isHeld) then
 		return true
 	end
+	combatEvent:FireAllClients(character, "BasicAttack") -- MoveSim already played the animation
 	local function deliverSwing()
 		for _, callback in swingCallbacks do
 			local hitbox = root.CFrame * CFrame.new(0, 0, -attack.HitboxForwardOffset)
