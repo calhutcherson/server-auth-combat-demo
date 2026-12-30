@@ -660,7 +660,7 @@ end
 
 local function cameraDirection(player: Player, root: BasePart): Vector3
 	local look = player:GetCameraState().CFrame.LookVector * FLAT
-	return if look.Magnitude > 0 then look.Unit else (root.CFrame.LookVector * FLAT).Unit
+	return if look.Magnitude > 0 then look.Unit else Math.safeUnit(root.CFrame.LookVector * FLAT, -Vector3.zAxis)
 end
 
 -- Computes initial dive velocity clamped between MinRise and MaxRise.

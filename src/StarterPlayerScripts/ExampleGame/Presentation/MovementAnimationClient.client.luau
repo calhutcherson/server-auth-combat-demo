@@ -10,6 +10,7 @@ local MoveSim = require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Sha
 
 if MoveSim.IsEnabled() then
 	MovementAnimations.Start(function()
-		return { Players.LocalPlayer.Character :: Instance } -- empty table when no character is spawned
+		local character = Players.LocalPlayer.Character
+		return if character then { character } else {}
 	end)
 end

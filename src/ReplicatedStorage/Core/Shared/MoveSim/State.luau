@@ -63,6 +63,7 @@ end
 function State.buildBits(inputs: { string }): { [string]: number }
 	local bits: { [string]: number } = {}
 	for index, input in inputs do
+		assert(index <= 32, "MoveSim supports at most 32 predicted inputs")
 		bits[input] = bit32.lshift(1, index - 1)
 	end
 	return bits

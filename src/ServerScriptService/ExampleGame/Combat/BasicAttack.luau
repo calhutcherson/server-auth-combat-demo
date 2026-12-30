@@ -19,6 +19,7 @@ local Tracker = require(ServerScriptService.Core.Tracker)
 local combatEvent = Remotes.CombatEvent
 local lockedUntil: { [Player]: number } = {} -- os.clock()
 local blocks: { [Player]: number } = {} -- active block count
+local requestGen: { [Player]: number } = {} -- guards delayed startup callbacks against kit swaps/unlocks
 
 export type SwingCallback = (player: Player, character: Model, hitbox: CFrame, size: Vector3, isHeld: boolean?) -> ()
 local swingCallbacks: { SwingCallback } = {}
@@ -71,6 +72,7 @@ end
 -- Clears timed attack locks (does not clear Tracker-based Blocks).
 function BasicAttack.Unlock(player: Player)
 	lockedUntil[player] = nil
+	requestGen[player] = (requestGen[player] or 0) + 1
 end
 
 -- Blocks basic attacks until `tracker` is cleaned.
@@ -119,10 +121,14 @@ function BasicAttack.Request(player: Player, isHeld: boolean?): boolean
 		end
 	end
 	if attack.StartupTime and attack.StartupTime > 0 then
+		local gen = (requestGen[player] or 0) + 1
+		requestGen[player] = gen
 		BasicAttack.Lock(player, attack.StartupTime)
 		task.delay(attack.StartupTime, function()
 			if
-				not character.Parent
+				requestGen[player] ~= gen
+				or KitSessions.Get(player) ~= session
+				or not character.Parent
 				or not root.Parent
 				or blocks[player]
 				or KitSessions.BlockReason(player)
@@ -158,6 +164,7 @@ end)
 
 Players.PlayerRemoving:Connect(function(player)
 	lockedUntil[player] = nil
+	requestGen[player] = nil
 end)
 
 return BasicAttack

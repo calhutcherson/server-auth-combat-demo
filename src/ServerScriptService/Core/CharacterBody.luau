@@ -688,6 +688,7 @@ function CharacterBody.Detach(self: CharacterBody)
 	local cleanup = self._carryCleanup
 	if cleanup then
 		self._carrier = nil
+		self._isCaptive = false
 		self._carryCleanup = nil
 		cleanup()
 	end

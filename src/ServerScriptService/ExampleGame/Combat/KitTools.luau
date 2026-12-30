@@ -332,6 +332,13 @@ KitTools.TurnToward = MoveSim.TurnToward
 -- Touching other characters ----------------------------------------------------------------------------
 
 export type Contact = { body: Body, range: number, last: Vector3, seenBy: Player? }
+export type TouchingCallback = (contact: Contact) -> ()
+local touchingCallbacks: { TouchingCallback } = {}
+
+-- Registers a permanent listener fired on every KitTools.Touching check (used for debug draw, etc.).
+function KitTools.OnTouching(callback: TouchingCallback)
+	table.insert(touchingCallbacks, callback)
+end
 
 -- Creates a contact detector for `body` within `range` studs. Uses client-predicted positions if `seenBy` is set.
 function KitTools.NewContact(body: Body, range: number, seenBy: Player?): Contact
@@ -340,6 +347,9 @@ end
 
 -- Returns all valid targets touched since the last call with clear LOS.
 function KitTools.Touching(contact: Contact, accepts: (other: Body) -> boolean): { Body }
+	for _, callback in touchingCallbacks do
+		task.spawn(callback, contact)
+	end
 	local now = contact.body.Root.Position
 	local from = contact.last
 	contact.last = now

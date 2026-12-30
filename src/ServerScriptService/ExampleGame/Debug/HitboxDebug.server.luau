@@ -39,12 +39,10 @@ BasicAttack.OnSwing(function(_, character, hitbox, size)
 end)
 
 -- Contact ability hitbox (sphere around root).
-local touching = KitTools.Touching
-KitTools.Touching = function(contact, accepts)
+KitTools.OnTouching(function(contact)
 	local root = contact.body.Root
 	showHit(contact.body.Character, "Sphere", CFrame.new(root.Position), Vector3.one * (contact.range :: number))
-	return touching(contact, accepts)
-end
+end)
 
 -- Computes the bounding box of all queryable parts relative to root.
 local function bodyBox(character: Model, root: BasePart): (Vector3, Vector3)
@@ -57,6 +55,9 @@ local function bodyBox(character: Model, root: BasePart): (Vector3, Vector3)
 			low = low:Min(from.Position - half)
 			high = high:Max(from.Position + half)
 		end
+	end
+	if low.X == math.huge then
+		return Vector3.zero, Vector3.zero
 	end
 	return (low + high) / 2, high - low
 end

@@ -191,7 +191,7 @@ local function swap(player: Player, body: CharacterBody.CharacterBody, new: Mode
 	body:HandOver(new)
 	CharacterExpressions.Attach(new)
 	for _, listener in listeners do
-		listener(player, old, new)
+		task.spawn(listener, player, old, new)
 	end
 	old:Destroy()
 end

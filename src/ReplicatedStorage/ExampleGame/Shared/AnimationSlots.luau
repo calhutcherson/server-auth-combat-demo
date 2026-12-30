@@ -42,14 +42,13 @@ for group, slots in AnimationConfig do
 			AnimationPlayer.AddSlot(group, moment, animationId, isLasting)
 		end
 		for _, ofSkin in Skins.AnimationsIn(group, moment) do
-			AnimationPlayer.AddOther(
-				if character and (moment == "BasicAttack" or moment == "BasicAttackWindup" or moment == "Stunned")
-					then "Combat"
-					else group,
-				moment,
-				ofSkin,
-				isLasting
-			)
+			if character and (moment == "BasicAttack" or moment == "BasicAttackWindup" or moment == "Stunned") then
+				AnimationPlayer.AddOther("Combat", moment, ofSkin, false)
+			elseif character and moment == "ClawAlt" then
+				AnimationPlayer.AddOther("Combat", "BasicAttack", ofSkin, false)
+			else
+				AnimationPlayer.AddOther(group, moment, ofSkin, isLasting)
+			end
 		end
 	end
 end
