@@ -30,19 +30,22 @@ local function ensureGroup(name: string)
 end
 
 local bodyGroups = MovementConfig.BodyCollisionGroups
+local lowGroup = MovementConfig.LowHitboxCollisionGroup
+-- CharacterBody owns registration of Body/VentRoot/LowHitbox groups; Roles only adds combat/role-specific groups
+-- and keeps LowHitbox non-collidable with them regardless of module load order.
 ensureGroup("KillerOnly")
 ensureGroup("IgnoreProjectile")
 ensureGroup("Projectile")
-ensureGroup(bodyGroups.Killer.Body)
-ensureGroup(bodyGroups.Killer.VentRoot)
-ensureGroup(bodyGroups.Survivor.Body)
-ensureGroup(bodyGroups.Survivor.VentRoot)
+ensureGroup(lowGroup)
 PhysicsService:CollisionGroupSetCollidable("KillerOnly", bodyGroups.Killer.Body, false)
 PhysicsService:CollisionGroupSetCollidable("KillerOnly", bodyGroups.Killer.VentRoot, false)
 PhysicsService:CollisionGroupSetCollidable("KillerOnly", bodyGroups.Survivor.Body, true)
 PhysicsService:CollisionGroupSetCollidable("KillerOnly", bodyGroups.Survivor.VentRoot, true)
 PhysicsService:CollisionGroupSetCollidable("Projectile", "IgnoreProjectile", false)
 PhysicsService:CollisionGroupSetCollidable("Projectile", "KillerOnly", false)
+PhysicsService:CollisionGroupSetCollidable(lowGroup, "KillerOnly", false)
+PhysicsService:CollisionGroupSetCollidable(lowGroup, "IgnoreProjectile", false)
+PhysicsService:CollisionGroupSetCollidable(lowGroup, "Projectile", false)
 
 local Roles = {}
 

@@ -42,15 +42,23 @@ function Module.Start()
 	end
 end
 
+-- Reused output table (only valid until the next Read call).
+local found: Surroundings = {
+	Traction = 1,
+	SpeedScale = 1,
+	GravityScale = 1,
+	Push = Vector3.zero,
+	Spring = nil,
+	SpringSpeed = 0,
+}
+
 function Module.Read(character: Model, hitbox: CFrame, size: Vector3, usesGimmicks: boolean): Surroundings
-	local found: Surroundings = {
-		Traction = 1,
-		SpeedScale = 1,
-		GravityScale = 1,
-		Push = Vector3.zero,
-		Spring = nil,
-		SpringSpeed = 0,
-	}
+	found.Traction = 1
+	found.SpeedScale = 1
+	found.GravityScale = 1
+	found.Push = Vector3.zero
+	found.Spring = nil
+	found.SpringSpeed = 0
 	if usesGimmicks then
 		for _, provider in providers do
 			provider.Read(found, character, hitbox, size)

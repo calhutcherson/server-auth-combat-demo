@@ -58,7 +58,9 @@ local function fit(model: PVInstance, size: Vector3)
 	elseif model:IsA("Model") then
 		local extents = model:GetExtentsSize()
 		local longest = math.max(extents.X, extents.Y, extents.Z)
-		model:ScaleTo(model:GetScale() * math.max(size.X, size.Y, size.Z) / longest)
+		if longest > 0 then
+			model:ScaleTo(model:GetScale() * math.max(size.X, size.Y, size.Z) / longest)
+		end
 	end
 end
 

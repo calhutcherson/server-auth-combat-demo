@@ -97,7 +97,7 @@ type Fields = {
 	_expiresAt: { [string]: number }, -- time() expiry for timed modifiers (synced so client prediction sees them end)
 	_jumpReadyAt: number,
 	_jumpCoolingDown: boolean,
-	_airborneSince: number?, -- os.clock()
+	_airborneSince: number?, -- time()
 	_airbornePeak: number?, -- highest point since leaving the ground; nil while grounded
 	_hitboxHeight: number?,
 	_standingHipHeight: number,
@@ -110,7 +110,7 @@ type Fields = {
 	_force: VectorForce,
 	_drift: LinearVelocity,
 	_launch: LinearVelocity,
-	_launchEndsAt: number, -- os.clock()
+	_launchEndsAt: number, -- time()
 	_throw: { velocity: Vector3, endsAt: number }?, -- horizontal
 	_drive: { direction: Vector3, vertical: number? }?,
 	_player: Player?, -- if set, MoveSim drives movement from published values
@@ -158,7 +158,7 @@ local function isFinite(value: any): boolean
 	return math.abs(value) < math.huge -- false for NaN too
 end
 
--- Movement states --------------------------------------------------------------------------
+-- Movement states
 
 -- Abilities register their states once, when their module loads.
 function CharacterBody.RegisterState(name: string, definition: StateDefinition)
@@ -262,7 +262,7 @@ function CharacterBody.ClearOverride(self: CharacterBody, name: string)
 	end
 end
 
--- Input --------------------------------------------------------------------------------------
+-- Input
 
 function CharacterBody.SetIntent(self: CharacterBody, intent: Intent, active: boolean)
 	self._intents[intent] = active
@@ -280,7 +280,7 @@ function CharacterBody.HandleJumpInput(self: CharacterBody)
 	end
 end
 
--- Modifiers ------------------------------------------------------------------------------------
+-- Modifiers
 
 -- Sets a modifier keyed by source (replaces any existing one from that source). Persists until RemoveModifier if duration is nil.
 function CharacterBody.SetModifier(self: CharacterBody, source: string, modifier: Modifier, duration: number?)
@@ -442,7 +442,7 @@ function CharacterBody._publishMode(self: CharacterBody)
 	})
 end
 
--- Hitbox ------------------------------------------------------------------------------------------
+-- Hitbox
 
 -- Lowers the root (keeping it collidable) and sets other parts to LOW_GROUP so they pass through geometry.
 function CharacterBody._setHitboxHeight(self: CharacterBody, height: number?)
@@ -490,7 +490,7 @@ function CharacterBody.GetHitbox(self: CharacterBody): (CFrame, Vector3)
 	return Hitbox.Get(self.Character, self.Humanoid, self.Root, self._hitboxHeight ~= nil)
 end
 
--- Launching -----------------------------------------------------------------------------------------
+-- Launching
 
 -- Launches the character straight up using a constraint (client-owned characters ignore direct server velocity writes).
 function CharacterBody.Launch(self: CharacterBody, speed: number)
@@ -501,11 +501,11 @@ function CharacterBody.Launch(self: CharacterBody, speed: number)
 	end
 	self._launch.LineVelocity = speed
 	self._launch.Enabled = true
-	self._launchEndsAt = os.clock() + Launch.Duration
+	self._launchEndsAt = time() + Launch.Duration
 end
 
 function CharacterBody.IsLaunching(self: CharacterBody): boolean
-	return if self._player then MoveSim.IsLaunching(self.Root) else os.clock() < self._launchEndsAt
+	return if self._player then MoveSim.IsLaunching(self.Root) else time() < self._launchEndsAt
 end
 
 -- Launches the character upward (if Y > 0) and applies constant horizontal velocity for `duration` regardless of state/input (still collides with walls).
@@ -517,7 +517,7 @@ function CharacterBody.Throw(self: CharacterBody, velocity: Vector3, duration: n
 	if self._player then
 		MoveSim.Throw(self.Root, flatten(velocity), duration)
 	else
-		self._throw = { velocity = flatten(velocity), endsAt = os.clock() + duration }
+		self._throw = { velocity = flatten(velocity), endsAt = time() + duration }
 	end
 end
 
@@ -581,7 +581,7 @@ end
 
 -- Seconds since the character left the ground (0 if grounded).
 function CharacterBody.AirTime(self: CharacterBody): number
-	return if self._airborneSince then os.clock() - self._airborneSince else 0
+	return if self._airborneSince then time() - self._airborneSince else 0
 end
 
 -- Disables collisions between two characters until the returned cleanup callback is called. Only creates constraints for part pairs whose collision groups currently collide.
@@ -622,7 +622,7 @@ function CharacterBody.IgnoreCollisions(self: CharacterBody, other: CharacterBod
 	end
 end
 
--- Carrying ------------------------------------------------------------------------------------------
+-- Carrying
 
 function CharacterBody.GetCarrier(self: CharacterBody): CharacterBody?
 	return self._carrier
@@ -693,7 +693,7 @@ function CharacterBody.Detach(self: CharacterBody)
 	end
 end
 
--- Every frame ---------------------------------------------------------------------------------------
+-- Every frame
 
 -- Registers a callback fired when any character triggers a landing roll (per MovementConfig.LandingRoll).
 function CharacterBody.OnLandingRoll(callback: (body: CharacterBody) -> ())
@@ -707,7 +707,7 @@ end
 function CharacterBody._stepLanding(self: CharacterBody)
 	local height = self.Root.Position.Y
 	if not self:IsGrounded() then
-		self._airborneSince = self._airborneSince or os.clock()
+		self._airborneSince = self._airborneSince or time()
 		self._airbornePeak = math.max(self._airbornePeak or height, height)
 		return
 	end
@@ -741,7 +741,7 @@ end
 -- Humanoid overrides outside horizontal forces and friction, so active drift/pushes take full control via LinearVelocity.
 function CharacterBody._stepDrift(self: CharacterBody, deltaTime: number)
 	local push = flatten(self._push)
-	if self._throw and os.clock() >= self._throw.endsAt then
+	if self._throw and time() >= self._throw.endsAt then
 		self._throw = nil
 	end
 	local forced: Vector3? = nil
@@ -790,7 +790,7 @@ function CharacterBody._step(self: CharacterBody, deltaTime: number)
 			self:RemoveModifier(source)
 		end
 	end
-	if self._jumpCoolingDown and os.clock() >= self._jumpReadyAt then
+	if self._jumpCoolingDown and time() >= self._jumpReadyAt then
 		self._jumpCoolingDown = false
 		self:_refresh()
 	end
@@ -811,7 +811,7 @@ function CharacterBody._step(self: CharacterBody, deltaTime: number)
 	end
 end
 
--- Lifecycle ----------------------------------------------------------------------------------------------
+-- Lifecycle
 
 -- Resets state, modifiers, and active forces to defaults while preserving held input intents.
 function CharacterBody.Reset(self: CharacterBody)
@@ -1012,8 +1012,8 @@ function CharacterBody.new(character: Model, config: CharacterConfig, intents: I
 		humanoid.StateChanged:Connect(function(old, new)
 			-- Wait until the Jumping state exits before zeroing JumpPower for cooldown, otherwise the jump is cancelled immediately. Ignore attempts when JumpPower is 0 (e.g. crouched).
 			if new == Enum.HumanoidStateType.Jumping and humanoid.JumpPower > 0 then
-				self._jumpReadyAt = os.clock() + self.Config.Movement.JumpCooldown
-			elseif old == Enum.HumanoidStateType.Jumping and os.clock() < self._jumpReadyAt then
+				self._jumpReadyAt = time() + self.Config.Movement.JumpCooldown
+			elseif old == Enum.HumanoidStateType.Jumping and time() < self._jumpReadyAt then
 				self._jumpCoolingDown = true
 				self:_refresh()
 			end

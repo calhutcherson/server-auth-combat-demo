@@ -37,16 +37,51 @@ local function rebind(action: Instance)
 	end
 end
 
+local watchedActions: { [Instance]: true } = {}
+local watchedBindings: { [Instance]: true } = {}
+local isRebinding = false
+
+local function watchBinding(action: Instance, binding: Instance)
+	if watchedBindings[binding] then
+		return
+	end
+	watchedBindings[binding] = true
+	binding.Destroying:Once(function()
+		watchedBindings[binding] = nil
+	end)
+	binding:GetPropertyChangedSignal("KeyCode"):Connect(function()
+		if not isRebinding then
+			isRebinding = true
+			rebind(action)
+			isRebinding = false
+		end
+	end)
+end
+
 local function watch(action: Instance)
+	if watchedActions[action] then
+		return
+	end
+	watchedActions[action] = true
+	action.Destroying:Once(function()
+		watchedActions[action] = nil
+	end)
+	isRebinding = true
 	rebind(action)
-	action.DescendantAdded:Connect(function()
-		rebind(action)
+	isRebinding = false
+	action.DescendantAdded:Connect(function(descendant)
+		if descendant:IsA("InputBinding") then
+			watchBinding(action, descendant)
+		end
+		if not isRebinding then
+			isRebinding = true
+			rebind(action)
+			isRebinding = false
+		end
 	end)
 	for _, child in action:GetChildren() do
 		if child:IsA("InputBinding") then
-			child:GetPropertyChangedSignal("KeyCode"):Connect(function()
-				rebind(action)
-			end)
+			watchBinding(action, child)
 		end
 	end
 end

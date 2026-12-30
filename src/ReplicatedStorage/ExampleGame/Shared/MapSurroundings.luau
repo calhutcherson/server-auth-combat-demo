@@ -1,6 +1,6 @@
 --!strict
 -- MoveSim Surroundings provider for map terrain/gimmicks (ice, water, wind, springs); registered in GameSetup.
--- Non-movement gimmick logic lives in MapGimmickService.
+-- Non-movement gimmick logic (MapGimmickService) is omitted from this demo extract.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -49,13 +49,21 @@ function Module.Start()
 			watched[prop] = prop:GetPropertyChangedSignal("PrimaryPart"):Connect(update)
 		end
 	end
+	local function hasAnyGimmickTag(prop: Instance): boolean
+		for _, gimmick in { Water, Wind, Spring } :: { any } do
+			if prop:HasTag(gimmick.Tag) then
+				return true
+			end
+		end
+		return false
+	end
 	for _, gimmick in { Water, Wind, Spring } :: { any } do
 		CollectionService:GetInstanceAddedSignal(gimmick.Tag):Connect(function(prop)
 			added(prop)
 			update()
 		end)
 		CollectionService:GetInstanceRemovedSignal(gimmick.Tag):Connect(function(prop)
-			if watched[prop] and not prop:IsDescendantOf(game) then
+			if watched[prop] and (not prop:IsDescendantOf(game) or not hasAnyGimmickTag(prop)) then
 				watched[prop]:Disconnect()
 				watched[prop] = nil
 			end

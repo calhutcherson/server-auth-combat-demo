@@ -10,6 +10,14 @@ local MARGIN = MovementConfig.StandingRoomMargin
 
 local Hitbox = {}
 
+-- Reused query params and filter lists (overwritten before every query so callers never share stale state).
+local overlapParams = OverlapParams.new()
+overlapParams.RespectCanCollide = true
+local rayParams = RaycastParams.new()
+rayParams.RespectCanCollide = true
+local singleFilter: { Instance } = {}
+local ignoredList: { Instance } = {}
+
 local function heightOf(character: Model, name: string): number
 	local part = character:FindFirstChild(name)
 	return if part and part:IsA("BasePart") then part.Size.Y else 0
@@ -30,12 +38,13 @@ end
 
 -- Returns true if no solid world geometry blocks `top` studs above `root`.
 function Hitbox.IsClearAbove(character: Model, root: BasePart, top: number): boolean
-	local overlap = OverlapParams.new()
-	overlap.FilterDescendantsInstances = { character }
-	overlap.RespectCanCollide = true
+	singleFilter[1] = character
+	overlapParams.FilterDescendantsInstances = singleFilter
 	local size = Vector3.new(root.Size.X - MARGIN, math.max(top - MARGIN, 0), root.Size.Z - MARGIN)
 	local center = root.CFrame * CFrame.new(0, (root.Size.Y + top) / 2, 0)
-	return #workspace:GetPartBoundsInBox(center, size, overlap) == 0
+	local clear = #workspace:GetPartBoundsInBox(center, size, overlapParams) == 0
+	singleFilter[1] = nil :: any
+	return clear
 end
 
 -- Returns true if a crouched character has enough headroom to stand up.
@@ -71,23 +80,22 @@ function Hitbox.NearestWall(
 	maxSlope: number,
 	toGrip: boolean?
 ): Vector3?
-	local params = RaycastParams.new()
-	params.RespectCanCollide = true
-	params.CollisionGroup = root.CollisionGroup -- ignore geometry the character can pass through
-	local ignored: { Instance } = { character }
+	rayParams.CollisionGroup = root.CollisionGroup -- ignore geometry the character can pass through
+	table.clear(ignoredList)
+	ignoredList[1] = character
 	local normal: Vector3?, nearest = nil, math.huge
 	for _, direction in AROUND do
 		local towards = root.CFrame:VectorToWorldSpace(direction) * range
 		while true do
-			params.FilterDescendantsInstances = ignored
-			local wall = workspace:Raycast(root.Position, towards, params)
+			rayParams.FilterDescendantsInstances = ignoredList
+			local wall = workspace:Raycast(root.Position, towards, rayParams)
 			local model = wall and wall.Instance:FindFirstAncestorOfClass("Model")
 			if model and model:FindFirstChildOfClass("Humanoid") then
-				table.insert(ignored, model)
+				table.insert(ignoredList, model)
 				continue
 			end
 			if wall and toGrip and not isGrippable(wall.Instance :: BasePart) then
-				table.insert(ignored, wall.Instance)
+				table.insert(ignoredList, wall.Instance)
 				continue
 			end
 			if wall and wall.Distance < nearest and math.abs(wall.Normal.Y) <= maxSlope then
@@ -96,6 +104,7 @@ function Hitbox.NearestWall(
 			break
 		end
 	end
+	table.clear(ignoredList)
 	return normal
 end
 
@@ -109,22 +118,27 @@ function Hitbox.CastWall(
 	radius: number,
 	toGrip: boolean?
 ): RaycastResult?
-	local params = RaycastParams.new()
-	params.RespectCanCollide = true
-	params.CollisionGroup = root.CollisionGroup -- ignore geometry the character can pass through
-	local ignored: { Instance } = { character }
+	if not (direction.Magnitude >= 1e-6) then
+		return nil
+	end
+	rayParams.CollisionGroup = root.CollisionGroup -- ignore geometry the character can pass through
+	table.clear(ignoredList)
+	ignoredList[1] = character
+	local cast = direction.Unit * distance
 	while true do
-		params.FilterDescendantsInstances = ignored
-		local wall = workspace:Spherecast(root.Position, radius, direction.Unit * distance, params)
+		rayParams.FilterDescendantsInstances = ignoredList
+		local wall = workspace:Spherecast(root.Position, radius, cast, rayParams)
 		if not wall then
+			table.clear(ignoredList)
 			return nil
 		end
 		local model = wall.Instance:FindFirstAncestorOfClass("Model")
 		if model and model:FindFirstChildOfClass("Humanoid") then
-			table.insert(ignored, model)
+			table.insert(ignoredList, model)
 		elseif toGrip and not isGrippable(wall.Instance :: BasePart) then
-			table.insert(ignored, wall.Instance)
+			table.insert(ignoredList, wall.Instance)
 		else
+			table.clear(ignoredList)
 			return wall
 		end
 	end
@@ -132,35 +146,34 @@ end
 
 -- Returns true if a walkable floor (normal.Y >= minSlope) lies within `distance` below `from`.
 function Hitbox.HasFloor(character: Model, root: BasePart, from: Vector3, distance: number, minSlope: number): boolean
-	local params = RaycastParams.new()
-	params.RespectCanCollide = true
-	params.CollisionGroup = root.CollisionGroup
-	local ignored: { Instance } = { character }
+	rayParams.CollisionGroup = root.CollisionGroup
+	table.clear(ignoredList)
+	ignoredList[1] = character
 	while true do
-		params.FilterDescendantsInstances = ignored
-		local floor = workspace:Raycast(from, -Vector3.yAxis * distance, params)
+		rayParams.FilterDescendantsInstances = ignoredList
+		local floor = workspace:Raycast(from, -Vector3.yAxis * distance, rayParams)
 		local model = floor and floor.Instance:FindFirstAncestorOfClass("Model")
 		if not model or not model:FindFirstChildOfClass("Humanoid") then
+			table.clear(ignoredList)
 			return floor ~= nil and floor.Normal.Y > minSlope
 		end
-		table.insert(ignored, model)
+		table.insert(ignoredList, model)
 	end
 end
 
 -- Returns true if no world geometry blocks the path between two points for collision group `group`.
 function Hitbox.CanReach(from: Vector3, to: Vector3, group: string): boolean
-	local params = RaycastParams.new()
-	params.CollisionGroup = group
-	params.RespectCanCollide = true
-	local ignored: { Instance } = {}
+	rayParams.CollisionGroup = group
+	table.clear(ignoredList)
 	while true do
-		params.FilterDescendantsInstances = ignored
-		local wall = workspace:Raycast(from, to - from, params)
+		rayParams.FilterDescendantsInstances = ignoredList
+		local wall = workspace:Raycast(from, to - from, rayParams)
 		local model = wall and wall.Instance:FindFirstAncestorOfClass("Model")
 		if not model or not model:FindFirstChildOfClass("Humanoid") then
+			table.clear(ignoredList)
 			return wall == nil
 		end
-		table.insert(ignored, model)
+		table.insert(ignoredList, model)
 	end
 end
 
@@ -175,24 +188,28 @@ function Hitbox.FindWall(
 	passCharacters: boolean?,
 	travel: number?
 ): Vector3?
+	if not (direction.Magnitude >= 1e-6) then
+		return nil
+	end
 	local bottom = root.Position.Y - root.Size.Y / 2 -- anything lower can be stepped over
 	local top = hitbox.Position.Y + size.Y / 2
 	local box = Vector3.new(size.X - MARGIN, top - bottom - MARGIN, size.Z - MARGIN)
 	local from = hitbox.Rotation + Vector3.new(hitbox.Position.X, (top + bottom) / 2, hitbox.Position.Z)
 	local reach = direction.Unit * (Drift.WallProbe + MARGIN + (travel or 0))
-	local ignored = table.clone(passable)
-	local params = RaycastParams.new()
-	params.RespectCanCollide = true
-	params.CollisionGroup = root.CollisionGroup
+	table.clear(ignoredList)
+	table.move(passable, 1, #passable, 1, ignoredList)
+	rayParams.CollisionGroup = root.CollisionGroup
 	while true do
-		params.FilterDescendantsInstances = ignored
-		local wall = workspace:Blockcast(from, box, reach, params)
+		rayParams.FilterDescendantsInstances = ignoredList
+		local wall = workspace:Blockcast(from, box, reach, rayParams)
 		local model = if wall and passCharacters then wall.Instance:FindFirstAncestorOfClass("Model") else nil
 		if model and model:FindFirstChildOfClass("Humanoid") then
-			table.insert(ignored, model)
+			table.insert(ignoredList, model)
 		elseif not wall or math.abs(wall.Normal.Y) > Drift.WallMaxSlope then
+			table.clear(ignoredList)
 			return nil
 		else
+			table.clear(ignoredList)
 			return Vector3.new(wall.Normal.X, 0, wall.Normal.Z).Unit
 		end
 	end

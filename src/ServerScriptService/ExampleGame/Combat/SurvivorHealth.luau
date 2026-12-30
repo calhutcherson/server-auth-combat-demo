@@ -117,7 +117,7 @@ local function isInPlay(record: Record?): boolean
 	return record ~= nil and (record.state == "Alive" or record.state == "Downed")
 end
 
--- Reading --------------------------------------------------------------------------------
+-- Reading
 
 -- Returns the character's current LifeState, or nil if not tracked in this round.
 function SurvivorHealth.StateOf(character: Model): LifeState?
@@ -182,7 +182,7 @@ function SurvivorHealth.OnStateChanged(callback: ChangedCallback)
 	table.insert(changedCallbacks, callback)
 end
 
--- Changing -------------------------------------------------------------------------------
+-- Changing
 
 function SurvivorHealth.Eliminate(character: Model, reason: string)
 	local record = records[character]
@@ -312,7 +312,11 @@ function SurvivorHealth.Set(character: Model, health: number, lives: number): bo
 		publish(character, record)
 	end
 	if health == 0 then
-		SurvivorHealth.ApplyDamage(character, record.health)
+		if record.state == "Downed" then
+			SurvivorHealth.Eliminate(character, "set")
+		else
+			SurvivorHealth.ApplyDamage(character, record.health)
+		end
 	end
 	return true
 end
@@ -342,7 +346,7 @@ function SurvivorHealth.SetBleedOutPaused(character: Model, paused: boolean)
 	end
 end
 
--- Lifecycle ---------------------------------------------------------------------------------
+-- Lifecycle
 
 function SurvivorHealth.Stop(character: Model)
 	local record = records[character]

@@ -105,21 +105,22 @@ local function cut(track: AnimationTrack)
 	track:Stop(0)
 end
 
+local TRIM_PASSES = { true, false } -- fading tracks first, then live one-shot tracks
+
 -- Trims active tracks down to `most`, removing fading tracks first, then oldest one-shot tracks.
 local function makeRoom(animator: Animator, most: number)
 	local tracks = animator:GetPlayingAnimationTracks()
 	local count = #tracks
-	for _, onlyFading in { true, false } do
+	for _, onlyFading in TRIM_PASSES do
 		for _, track in tracks do
 			if count <= most then
 				return
 			end
 			local id = track.Animation and track.Animation.AnimationId or ""
-			if onlyFading and not track.IsPlaying then
-				cut(track)
-				count -= 1
-			-- Separate pass for live, non-lasting tracks.
-			elseif not onlyFading and track.IsPlaying and animations[id] and not lasting[id] then
+			if
+				(onlyFading and not track.IsPlaying)
+				or (not onlyFading and track.IsPlaying and animations[id] and not lasting[id])
+			then
 				cut(track)
 				count -= 1
 			end

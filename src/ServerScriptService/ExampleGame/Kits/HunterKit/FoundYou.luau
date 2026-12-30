@@ -132,7 +132,12 @@ function FoundYou.Use(session: Session, slot: number)
 					Source = character,
 					Ability = ID,
 				})
-				if not res.Applied or not victim.Character.Parent then
+				if
+					not res.Applied
+					or not victim.Character.Parent
+					or not victim.Root.Parent
+					or not KitTools.IsUprightSurvivor(victim)
+				then
 					session:EndAbility(ability, "missed")
 					return
 				end

@@ -2,7 +2,7 @@
 -- Shared client/server movement simulation (60Hz fixed step with client prediction & server rewind).
 -- Must be deterministic and non-yielding; uses time() and stores state as attributes on HumanoidRootPart.
 --
--- Attribute buckets (split to stay under Roblox's 1024-byte per-instance attribute limit):
+-- Attribute buckets (split to stay within Server Authority's first 64 predicted attributes per instance, 50-char names/strings):
 --   MoveRules: core movement speeds/scales owned by CharacterBody
 --   MoveEffects: transient modifiers (orbits, inverted controls, ignored inputs, stamina overrides)
 --   MoveGates: non-predicted cooldowns/permissions (replicated without triggering mispredicts)
@@ -16,7 +16,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local CollectionService = game:GetService("CollectionService")
 
 local Configs = ReplicatedStorage:WaitForChild("Core"):WaitForChild("Configs")
 local InputConfig = require(Configs:WaitForChild("InputConfig"))
@@ -26,57 +25,42 @@ local AnimationPlayer =
 	require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shared"):WaitForChild("AnimationPlayer"))
 local Hitbox = require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shared"):WaitForChild("Hitbox"))
 local Rewind = require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shared"):WaitForChild("Rewind"))
+local Moves = script:WaitForChild("Moves")
+local Aerial = require(Moves:WaitForChild("Aerial"))
+local BasicAttack = require(script:WaitForChild("BasicAttack"))
+local Forces = require(Moves:WaitForChild("Forces"))
+local Impacts = require(Moves:WaitForChild("Impacts"))
+local Math = require(script:WaitForChild("Math"))
+local Prediction = require(script:WaitForChild("Prediction"))
+local State = require(script:WaitForChild("State"))
 local Surroundings = require(script:WaitForChild("Surroundings"))
+local Touch = require(script:WaitForChild("Touch"))
 
 local Drift = MovementConfig.Drift
 local Launch = MovementConfig.Launch
 local Momentum = MovementConfig.Momentum
-local Orbit = MovementConfig.Orbit
 local Predicted = MovementConfig.Predicted
-local Stamina = MovementConfig.Stamina
-local STEPS = 60 -- simulation tick rate (Hz)
 local Pull = MovementConfig.Pull
+local Stamina = MovementConfig.Stamina
 local FLAT = Vector3.new(1, 0, 1)
-local RULES = "MoveRules"
-local EFFECTS = "MoveEffects"
-local GATES = "MoveGates"
-local STATE = "MoveState"
--- Attribute bucket overrides (default is RULES). GATES attributes replicate with normal latency without mispredicts,
--- so use GATES only for start checks, not continuous movement (UsesGimmicks only changes at round end).
-local PLACES: { [string]: string } = {
-	OrbitCenter = EFFECTS,
-	OrbitFrom = EFFECTS,
-	OrbitShape = EFFECTS,
-	OrbitStartsAt = EFFECTS,
-	OrbitEndsAt = EFFECTS,
-	InvertedFrom = EFFECTS,
-	InvertedUntil = EFFECTS,
-	IgnoredKeys = EFFECTS,
-	IgnoredUntil = EFFECTS,
-	MoveKit = GATES,
-	Allowed = GATES,
-	CanAttack = GATES,
-	AttackCooldown = GATES,
-	AttackWindup = GATES,
-	AttackTapTime = GATES,
-	HeldCooldown = GATES,
-	CanSpring = GATES,
-	SpringCooldown = GATES,
-	UsesGimmicks = GATES,
-	MaxStamina = EFFECTS, -- stored in EFFECTS due to RULES attribute space limits
-	StaminaDrainScale = EFFECTS,
-	StaminaGainScale = EFFECTS,
-}
--- Quantization units for MoveState attributes. Fuel drains/refills per step in whole units to prevent rounding drift.
-local VELOCITY_UNIT = 1 / 1024 -- studs/second
-local FUEL_UNIT = 1 / STEPS / 64 -- seconds
-local STAMINA_RATE = 64 -- fixed-point stamina sub-units per step (at 1/s rate)
-local STAMINA_UNITS = STEPS * STAMINA_RATE -- total sub-units per 1.0 stamina
+local RULES = State.RULES
+local EFFECTS = State.EFFECTS
+local GATES = State.GATES
+local STATE = State.STATE
+local PLACES = State.PLACES
+local STAMINA_RATE = State.STAMINA_RATE
+local STAMINA_UNITS = State.STAMINA_UNITS
 local FACING_TOLERANCE = math.rad(2)
-local CLING_STEERING = 0.3 -- min dot product of steering direction into wall normal to cling
-local KICK_STEERING = 0.2 -- min dot product into wall normal to wall-kick (shallower angles slide)
-local ATTACK = "BasicAttack"
+local ATTACK = BasicAttack.INPUT
 local isServer = RunService:IsServer()
+local TOUCH_CONFIG: Touch.TouchConfig = {
+	KillerTag = Predicted.KillerTag,
+	StrikableTag = Predicted.StrikableTag,
+	InputContext = Predicted.InputContext,
+	TouchInput = Predicted.TouchInput,
+}
+-- Reused per-step params table for Touch.resolveMoveTouch (every field overwritten before each call).
+local touchParams = {} :: Touch.TouchStepParams
 
 -- Flight/glide config (replaces gravity). Hold Jump to climb; release to sink/hover. Ends on landing or empty fuel.
 -- Uses a single shared fuel tank per character via SetFlight.
@@ -204,10 +188,7 @@ MoveSim.OwnSources = Surroundings.Sources -- environment modifiers handled nativ
 export type Surroundings = Surroundings.Surroundings
 export type SurroundingsProvider = Surroundings.Provider
 
-local bits: { [string]: number } = {} -- bitmask index for each input in the Held attribute
-for index, input in Predicted.Inputs do
-	bits[input] = bit32.lshift(1, index - 1)
-end
+local bits = State.buildBits(Predicted.Inputs) -- bitmask index for each input in the Held attribute
 
 local moves: { [string]: Move } = {} -- registered moves across all kits
 local states: { [string]: any } = {} -- movement state config per move
@@ -217,10 +198,7 @@ local moveBits: { [string]: number } = {} -- bitmask per move in the Allowed att
 local moveAnimations: { [string]: true } = {} -- all move animation IDs across all skins
 local isLocked = false
 
--- Number of consecutive steps required to span `seconds` (first step counts as 0s).
-local function stepsFor(seconds: number): number
-	return math.ceil(seconds * STEPS - 1e-6) + 1
-end
+local stepsFor = State.stepsFor
 
 -- Max airtime threshold needed by any move or FallDelay; AirborneSteps clamps to this (computed in Lock).
 local longestInAir = 0
@@ -305,21 +283,8 @@ function MoveSim.KitOf(move: string): string?
 	return kitOf[move]
 end
 
-local function set(instance: Instance, name: string, value: any)
-	if instance:GetAttribute(name) ~= value then
-		instance:SetAttribute(name, value)
-	end
-end
-
--- Returns the welded MoveState child part used for predicted/rewound attributes (keeps root free for Animate).
--- NPCs without MoveState fall back to their root.
-local function stateOf(root: BasePart): BasePart
-	return (root:FindFirstChild(STATE) or root) :: BasePart
-end
-
-local function keep(root: BasePart, name: string, value: any)
-	set(stateOf(root), name, value)
-end
+local stateOf = State.stateOf
+local keep = State.keep
 
 -- Reads a MoveState attribute by name.
 function MoveSim.StateOf(root: BasePart, name: string): any
@@ -332,7 +297,7 @@ function MoveSim.InAirFor(root: BasePart, seconds: number): boolean?
 	return if steps then steps >= stepsFor(seconds) else nil
 end
 
--- For the server ------------------------------------------------------------------------------------
+-- For the server
 
 -- Creates the InputContext and actions under Player for Server Authority simulation.
 function MoveSim.AddInputs(player: Player)
@@ -398,48 +363,9 @@ function MoveSim.ModeOf(state: string): string
 end
 
 -- Creates MoveRules/MoveEffects/MoveGates configs and the welded MoveState part on `root`.
-function MoveSim.Attach(root: BasePart)
-	for _, name in { RULES, EFFECTS, GATES } do
-		local holder = Instance.new("Configuration")
-		holder.Name = name
-		holder.Parent = root
-	end
-
-	local state = Instance.new("Part")
-	state.Name = STATE
-	state.Size = Vector3.one * 0.1
-	state.Transparency = 1
-	state.CanCollide = false
-	state.CanTouch = false
-	state.CanQuery = false
-	state.Massless = true
-	state.CFrame = root.CFrame
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = root
-	weld.Part1 = state
-	weld.Parent = state
-	state.Parent = root
-end
-
--- Returns the attribute holder for `name` (see PLACES), or nil before Attach.
-local function holderOf(root: Instance, name: string): Instance?
-	return root:FindFirstChild(PLACES[name] or RULES)
-end
-
--- Reads a rule attribute from its designated holder.
-local function ruleOf(root: Instance, name: string): any
-	local holder = holderOf(root, name)
-	return if holder then holder:GetAttribute(name) else nil
-end
-
-function MoveSim.Publish(root: BasePart, numbers: { [string]: any })
-	for name, value in numbers do
-		local holder = holderOf(root, name)
-		if holder then
-			set(holder, name, value)
-		end
-	end
-end
+MoveSim.Attach = State.attach
+local ruleOf = State.ruleOf
+MoveSim.Publish = State.publish
 
 -- Suppresses presses for `inputs` for `seconds` (prevents minigame finish inputs from also triggering moves/listeners).
 -- Overwrites any previous suppression window.
@@ -508,12 +434,7 @@ function MoveSim.IsThrown(root: BasePart): boolean
 end
 
 -- Computes replication lead delay (~ping + margin, clamped to Pull.MaxLeadTime) so client and server start server-initiated pulls/orbits together.
-function MoveSim.LeadTime(root: BasePart): number
-	local parent = root.Parent
-	local player = if parent and parent:IsA("Model") then Players:GetPlayerFromCharacter(parent) else nil
-	local ping = if player then player:GetNetworkPing() else 0
-	return math.clamp(ping + Pull.LeadMargin, Pull.LeadTime, Pull.MaxLeadTime)
-end
+MoveSim.LeadTime = Math.leadTime
 
 -- Pulls `root` linearly toward `to` after LeadTime (overrides state/input; still blocked by walls).
 function MoveSim.Pull(root: BasePart, to: Vector3, speed: number)
@@ -715,125 +636,26 @@ function MoveSim.TakeTouched(root: BasePart): Model?
 	return character
 end
 
--- For both ---------------------------------------------------------------------------------------------
+-- For both
 
 -- Rotates horizontal unit vector `from` toward `to` by at most `most` radians.
-function MoveSim.TurnToward(from: Vector3, to: Vector3, most: number): Vector3
-	if from:Angle(to) <= most then
-		return to
-	end
-	-- Break ~180-degree turns consistently so floating-point noise doesn't split client/server direction.
-	local side = if from:Cross(to).Y >= -Predicted.TurnTie then 1 else -1
-	return CFrame.fromAxisAngle(Vector3.yAxis, most * side) * from
-end
+MoveSim.TurnToward = Math.turnToward
 
-local function bySpeed(range: { Slow: number, Fast: number }, speed: number): number
-	return range.Slow + (range.Fast - range.Slow) * math.clamp(speed / Momentum.FullSpeed, 0, 1)
-end
-
--- Quantize persistent state to prevent client/server float drift from cascading into mispredicts.
-local function rounded(value: number, unit: number): number
-	return math.round(value / unit) * unit
-end
-
-local function roundedVector(velocity: Vector3): Vector3
-	return Vector3.new(
-		rounded(velocity.X, VELOCITY_UNIT),
-		rounded(velocity.Y, VELOCITY_UNIT),
-		rounded(velocity.Z, VELOCITY_UNIT)
-	)
-end
+local roundedVector = State.roundedVector
 
 -- Advances horizontal velocity `from` toward `goal` by one step using Momentum rules.
-function MoveSim.ApplyMomentum(
-	from: Vector3,
-	goal: Vector3,
-	inertiaScale: number,
-	deltaTime: number,
-	accelerationScale: number?
-): Vector3
-	if inertiaScale <= 0 then
-		return goal
-	end
-	local time = deltaTime / inertiaScale
-	local speed, goalSpeed = from.Magnitude, goal.Magnitude
-	local turnsFreely = speed <= Momentum.FreeTurnSpeed
-	local braking = bySpeed(Momentum.Deceleration, speed) * time
-	if goalSpeed == 0 or (not turnsFreely and from:Angle(goal) > math.rad(Momentum.BrakeAngle)) then
-		return if speed <= braking then Vector3.zero else from.Unit * (speed - braking)
-	end
-	local direction = goal.Unit
-	if not turnsFreely then
-		direction = MoveSim.TurnToward(from.Unit, direction, math.rad(bySpeed(Momentum.TurnRate, speed)) * time)
-	end
-	local most = if goalSpeed > speed
-		then bySpeed(Momentum.Acceleration, speed) * (accelerationScale or 1) * time
-		else braking
-	speed += math.clamp(goalSpeed - speed, -most, most)
-	return if speed == goalSpeed and direction == goal.Unit then goal else direction * speed
-end
+MoveSim.ApplyMomentum = Math.applyMomentum
 
 local function pick(value: number | Range, charge: number): number
 	return if type(value) == "number" then value else value.Min + (value.Max - value.Min) * charge
 end
 
--- Lowers HipHeight and moves non-root body parts to LowHitboxCollisionGroup so only root collides.
-local function setLow(
-	character: Model,
-	humanoid: Humanoid,
-	root: BasePart,
-	isLow: boolean,
-	hipHeight: number,
-	group: string
-)
-	keep(root, "Low", isLow)
-	humanoid.HipHeight = hipHeight
-	for _, part in character:GetDescendants() do
-		if part:IsA("BasePart") and part ~= root then
-			part.CollisionGroup = if isLow then MovementConfig.LowHitboxCollisionGroup else group
-		end
-	end
-end
+local setLow = Math.setLow
 
 -- Returns the character's BodyGroup attribute; see CharacterBody.
 local function bodyGroup(root: BasePart): string
 	local rules = root:FindFirstChild(RULES)
 	return (rules and rules:GetAttribute("BodyGroup") or "Default") :: string
-end
-
--- Client check: finds the first tagged character within `range` with line-of-sight.
-local function findTouched(root: BasePart, tag: string, range: number): Model?
-	for _, character in CollectionService:GetTagged(tag) do
-		local target = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if target and target ~= root then
-			local position = target.Position
-			if
-				(position - root.Position).Magnitude <= range
-				and Hitbox.CanReach(root.Position, position, bodyGroup(root))
-			then
-				return character :: Model
-			end
-		end
-	end
-	return nil
-end
-
--- Server check: finds the closest tagged character valid under Rewind.CouldTouch and line-of-sight.
-local function checkTouch(player: Player, root: BasePart, tag: string, range: number): Model?
-	local found: Model?, nearest = nil, math.huge
-	for _, character in CollectionService:GetTagged(tag) do
-		local target = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local distance = if target and target ~= root then Rewind.CouldTouch(player, root, target, range) else nil
-		if
-			target
-			and distance
-			and distance < nearest
-			and Hitbox.CanReach(root.Position, Rewind.Seen(player, target, true).Position, bodyGroup(root))
-		then
-			found, nearest = character :: Model, distance
-		end
-	end
-	return found
 end
 
 local function cameraDirection(player: Player, root: BasePart): Vector3
@@ -890,7 +712,7 @@ local function step(player: Player, deltaTime: number)
 		humanoid.AutoRotate = not isInverted -- prevent AutoRotate from facing inverted direction (re-applied every step because rewinds reset it)
 	end
 
-	-- Keys ---------------------------------------------------------------------------------------------
+	-- Keys
 	local before: number = get("Held", 0)
 	local held = 0
 	for input, bit in bits do
@@ -917,7 +739,7 @@ local function step(player: Player, deltaTime: number)
 		keep(root, "AirMoves", 0)
 	end
 
-	-- Moves --------------------------------------------------------------------------------------------
+	-- Moves
 	local moveName: string = get("Move", "")
 	local move: Move? = moves[moveName]
 	if move and not isServer and now < get("MoveStartedAt", 0) - deltaTime / 2 then
@@ -1019,41 +841,6 @@ local function step(player: Player, deltaTime: number)
 		return false
 	end
 
-	-- Humanoid floor detection lags during fast downward dives, so raycast ahead for landing.
-	local function hasLanded(dive: Dive, elapsed: number): boolean
-		local falling = (get("DiveVelocity") :: Vector3).Y - dive.Gravity * elapsed
-		if grounded or falling > 0 then
-			return grounded and falling <= 0
-		end
-		local hitbox, size = Hitbox.Get(character, humanoid, root, get("Low", false))
-		local params = RaycastParams.new()
-		params.FilterDescendantsInstances = { character }
-		params.RespectCanCollide = true
-		params.CollisionGroup = root.CollisionGroup
-		local reach = size.Y / 2 + Predicted.DiveFloorReach - falling * deltaTime
-		return workspace:Raycast(hitbox.Position, -Vector3.yAxis * reach, params) ~= nil
-	end
-
-	-- Verifies the character still has a grippable wall behind them and no floor underneath.
-	local function holdsOn(holds: any, elapsed: number): boolean
-		local away = get("MoveDirection") :: Vector3
-		if away.Magnitude == 0 or not Hitbox.CastWall(character, root, -away, holds.Range, holds.Radius, true) then
-			return false
-		elseif elapsed < Predicted.TakeoffTime then
-			return true
-		end
-		-- Sample slightly behind and ahead of center to catch narrow ledges and sloped walls.
-		local hitbox, size = Hitbox.Get(character, humanoid, root, get("Low", false))
-		local reach = size.Y / 2 + holds.FloorReach
-		for side = -1, 1 do
-			local from = hitbox.Position + away * holds.Radius * side
-			if Hitbox.HasFloor(character, root, from, reach, holds.MaxSlope) then
-				return false
-			end
-		end
-		return true
-	end
-
 	local free = mode == "Free"
 	if move then
 		local elapsed = now - get("MoveStartedAt")
@@ -1064,19 +851,27 @@ local function step(player: Player, deltaTime: number)
 			and elapsed < duration
 			and move.NextOnRelease == true
 			and not isHeld(move.Input :: string)
-		if not free then
-			finish("End")
 		-- Keep flight exit separate from tap/hold checks below.
-		elseif flight and (get("FuelUsed", 0) >= flight.MaxFuel or (grounded and elapsed >= Predicted.TakeoffTime)) then
+		if
+			not free
+			or (
+				flight ~= nil
+				and (get("FuelUsed", 0) >= flight.MaxFuel or (grounded and elapsed >= Predicted.TakeoffTime))
+			)
+		then
 			finish("End")
 		elseif released and move.Tap and elapsed < move.Tap.Time then
 			begin(move.Tap.Next, directionOf(move.Tap.Next))
 		elseif
 			elapsed >= duration
 			or released
-			or (move.Holds and not holdsOn(move.Holds, elapsed))
+			or (move.Holds and not Aerial.holdsOn(character, humanoid, root, move.Holds, elapsed, get))
 			or (move.NextOnLand and grounded and not move.Dives and (not move.Pop or elapsed >= Predicted.TakeoffTime))
-			or (move.Dives and move.NextOnLand and hasLanded(move.Dives, elapsed))
+			or (
+				move.Dives
+				and move.NextOnLand
+				and Aerial.hasLanded(character, humanoid, root, move.Dives, elapsed, grounded, deltaTime, get)
+			)
 		then
 			if move.Dives and move.NextOnLand and elapsed < duration then -- clear vertical dive momentum on landing, preserving horizontal velocity
 				root.AssemblyLinearVelocity *= FLAT
@@ -1090,15 +885,6 @@ local function step(player: Player, deltaTime: number)
 			end
 		end
 	end
-	local function swing(isHeldSwing: boolean)
-		keep(root, "SwungAt", now)
-		keep(root, "AttackReadyAt", now + rule(if isHeldSwing then "HeldCooldown" else "AttackCooldown"))
-		keep(root, "SwingAlt", not get("SwingAlt", false))
-		AnimationPlayer.Play(character, "Combat", ATTACK)
-		if isServer then
-			table.insert(events, { Player = player, Input = ATTACK, Pressed = true, Held = isHeldSwing })
-		end
-	end
 	local crouching: boolean = get("Crouching", false)
 	local ignored: number = if now < (rule("IgnoredUntil") or 0) then rule("IgnoredKeys") or 0 else 0
 	for _, input in Predicted.Inputs do
@@ -1109,16 +895,11 @@ local function step(player: Player, deltaTime: number)
 		if pressed and bit32.btest(ignored, bits[input]) then -- see MoveSim.IgnorePresses
 			continue
 		end
-		if input == ATTACK and pressed and (rule("AttackCooldown") or 0) > 0 then -- characters without AttackCooldown handle BasicAttack as a normal key
-			if move or not rule("CanAttack") or now < get("AttackReadyAt", 0) then
-				continue
-			end
-			if (rule("AttackWindup") or 0) > 0 then
-				keep(root, "WindingAt", now) -- windup completes below on release or max windup time
-				AnimationPlayer.Play(character, "Combat", "BasicAttackWindup")
-			else
-				swing(false)
-			end
+		if
+			input == ATTACK
+			and pressed
+			and BasicAttack.handlePress(player, character, root, now, move, isServer, get, keep, rule, events)
+		then
 			continue
 		end
 		if pressed and move then
@@ -1170,16 +951,7 @@ local function step(player: Player, deltaTime: number)
 			table.insert(events, { Player = player, Input = input, Pressed = pressed })
 		end
 	end
-	local windingAt: number = get("WindingAt", 0)
-	if windingAt > 0 then
-		local woundFor = now - windingAt
-		if move or not rule("CanAttack") then
-			keep(root, "WindingAt", 0) -- canceled by move or inability to attack
-		elseif not isHeld(ATTACK) or woundFor >= rule("AttackWindup") then
-			keep(root, "WindingAt", 0)
-			swing(woundFor > rule("AttackTapTime"))
-		end
-	end
+	BasicAttack.stepWindup(player, character, root, now, move, isHeld(ATTACK), isServer, get, keep, rule, events)
 	if next(moveAnimations) then -- stop looping move animations once the move ends
 		local current = if moveName ~= "" then AnimationPlayer.IdOf(character, kitOf[moveName], moveName) else nil
 		AnimationPlayer.StopLoops(character, moveAnimations, current)
@@ -1192,86 +964,35 @@ local function step(player: Player, deltaTime: number)
 	-- for both sides (preventing rubber-banding); the server validates the hit with Rewind.
 	local touch = inputs:FindFirstChild(Predicted.TouchInput)
 	local touches = touch ~= nil and touch:GetState()
-	if move and move.Bounces and touches and now >= get("BounceReadyAt", 0) then
-		local range = move.Bounces.ContactRange
-		local killer = if isServer then checkTouch(player, root, Predicted.KillerTag, range) else nil
-		if killer or not isServer then
-			local bounce = move.Bounces.Bounce
-			keep(root, "BounceReadyAt", now + (move.Bounces.RehitTime or 0))
-			MoveSim.Throw(root, -get("MoveDirection") * bounce.Speed, bounce.Duration)
-			MoveSim.Launch(root, bounce.UpSpeed)
-			if isServer then
-				touched[root] = killer
-			end
-			if move.Bounces.Ends then
-				finish("Bounce")
-			else
-				report("Bounce")
-			end
-		end
+	touchParams.IsServer = isServer
+	touchParams.Player = player
+	touchParams.Root = root
+	touchParams.Move = move
+	touchParams.Touches = touches
+	touchParams.Now = now
+	touchParams.BodyGroup = bodyGroup(root)
+	touchParams.Config = TOUCH_CONFIG
+	touchParams.Get = get
+	touchParams.Keep = keep
+	touchParams.Throw = MoveSim.Throw
+	touchParams.Launch = MoveSim.Launch
+	touchParams.SetTouched = function(touchedRoot, target)
+		touched[touchedRoot] = target
 	end
-
-	if move and move.Strikes and touches and now - get("MoveStartedAt") >= (move.Strikes.After or 0) then
-		local range = move.Strikes.ContactRange
-		local tag = if move.Strikes.Killers then Predicted.KillerTag else Predicted.StrikableTag
-		local struck = if isServer then checkTouch(player, root, tag, range) else nil
-		if struck or not isServer then
-			if struck then
-				touched[root] = struck
-			end
-			finish("Strike")
-		end
-	end
-
-	if move and move.Grabs and touches then
-		local grabs = move.Grabs
-		local killer = if isServer then checkTouch(player, root, Predicted.KillerTag, grabs.ContactRange) else nil
-		if killer or not isServer then
-			if killer then
-				touched[root] = killer
-			end
-			begin(grabs.Next, get("MoveDirection"))
-		end
-	end
+	touchParams.Begin = begin
+	touchParams.Finish = finish
+	touchParams.Report = report
+	Touch.resolveMoveTouch(touchParams)
 
 	local heading: Vector3 = if move and move.Clings and move.Clings.Ahead then get("MoveDirection") else wanted
-	local clings = if move and not grounded and heading.Magnitude > 0 then move.Clings else nil
-	if clings and now - get("MoveStartedAt") >= clings.After and now >= get("ThrowEndsAt", 0) then
-		local flush = clings.Flush
-		local away: Vector3?, at: Vector3? = nil, nil
-		if get("WallsUsed", 0) >= clings.Max then
-			away = nil
-		elseif flush then
-			local wall = Hitbox.CastWall(character, root, heading * FLAT, clings.Range, flush.Radius, true)
-			if wall and math.abs(wall.Normal.Y) <= clings.MaxSlope then
-				away, at = (wall.Normal * FLAT).Unit, wall.Position
-			end
-		else
-			away = Hitbox.NearestWall(character, root, clings.Range, clings.MaxSlope, true)
-		end
-		if away and heading.Unit:Dot(away) < -CLING_STEERING then
-			keep(root, "WallsUsed", get("WallsUsed", 0) + 1)
-			if flush and at then -- snap against the spherecast hit point since nearby geometry may not match
-				local beside = Vector3.new(at.X, root.Position.Y, at.Z)
-				root.CFrame = CFrame.lookAlong(beside + away * flush.Offset, away)
-				root.AssemblyLinearVelocity = Vector3.zero
-			end
-			begin(clings.Next, away)
-		end
-	end
+	Aerial.stepClings(character, root, move, grounded, heading, now, get, keep, begin)
 
-	-- Flight -------------------------------------------------------------------------------------------
+	-- Flight
 	local flight = if move then move.Flight else nil
 	local climbing = flight ~= nil and isHeld("Jump")
-	if flight then
-		local drain = flight.BaseDrainRate * (if climbing then flight.ClimbDrainMultiplier else 1)
-		keep(root, "FuelUsed", rounded(math.min(get("FuelUsed", 0) + drain * deltaTime, flight.MaxFuel), FUEL_UNIT))
-	elseif get("FuelUsed", 0) > 0 and rechargeSteps > 0 and get("GroundedSteps", 0) >= rechargeSteps then
-		local refill = (tank :: Flight).RechargeRate :: number * deltaTime
-		keep(root, "FuelUsed", rounded(math.max(get("FuelUsed", 0) - refill, 0), FUEL_UNIT))
-	end
+	Aerial.stepFlight(root, flight, tank, rechargeSteps, climbing, deltaTime, get, keep)
 
-	-- Stamina ------------------------------------------------------------------------------------------
+	-- Stamina
 	local maxStamina: number = (rule("MaxStamina") or 0) * STAMINA_UNITS
 	local isWinded: boolean = get("Winded", false)
 	if maxStamina > 0 then
@@ -1312,31 +1033,9 @@ local function step(player: Player, deltaTime: number)
 		keep(root, "Winded", isWinded)
 	end
 
-	local pull: Vector3? = nil
-	if now >= get("PullStartsAt", 0) and now < get("PullEndsAt", 0) then
-		local offset = get("PullTo") - root.Position
-		if offset.Magnitude > Pull.ArriveRange then
-			pull = offset.Unit * math.min(get("PullSpeed"), offset.Magnitude * Pull.Easing)
-		else
-			keep(root, "PullEndsAt", 0)
-		end
-	end
+	local pull = Forces.computePull(root, now, deltaTime, get, keep, rule)
 
-	if now >= (rule("OrbitStartsAt") or 0) and now < (rule("OrbitEndsAt") or 0) then
-		local from: Vector3, shape: Vector3 = rule("OrbitFrom"), rule("OrbitShape")
-		local out = from * FLAT
-		local share =
-			math.clamp((now + deltaTime - rule("OrbitStartsAt")) / (rule("OrbitEndsAt") - rule("OrbitStartsAt")), 0, 1)
-		local arrived = math.min(share / Orbit.ApproachShare, 1)
-		local radius = out.Magnitude + (shape.X - out.Magnitude) * arrived
-		local turn = CFrame.fromAxisAngle(Vector3.yAxis, shape.Z * 2 * math.pi * share)
-		local direction = turn * (if out.Magnitude > 0 then out.Unit else Vector3.zAxis)
-		local goal = rule("OrbitCenter") + direction * radius + Vector3.yAxis * (from.Y + (shape.Y - from.Y) * share)
-		local needed = (goal - root.Position) / deltaTime
-		pull = if needed.Magnitude > Orbit.MaxSpeed then needed.Unit * Orbit.MaxSpeed else needed
-	end
-
-	-- Height -------------------------------------------------------------------------------------------
+	-- Height
 	local moveState = if move and not move.AsUsual then states[moveName] else nil
 	local low: boolean = get("Low", false)
 	local wantsLow = low -- KeepsHeight states preserve current low state
@@ -1362,7 +1061,7 @@ local function step(player: Player, deltaTime: number)
 	local hitbox, size = Hitbox.Get(character, humanoid, root, low)
 	local around = Surroundings.Read(character, hitbox, size, rule("UsesGimmicks"))
 
-	-- Speed --------------------------------------------------------------------------------------------
+	-- Speed
 	local speed: number
 	if moveState then
 		speed = moveState.Speed or rule(moveState.SpeedStat)
@@ -1398,7 +1097,7 @@ local function step(player: Player, deltaTime: number)
 	humanoid.WalkSpeed = speed
 	humanoid.AutoRotate = not isInverted and not (move ~= nil and move.Holds ~= nil)
 
-	-- Jumping ------------------------------------------------------------------------------------------
+	-- Jumping
 	-- Humanoid handles jump execution; apply JumpCooldown only after entering the Jumping state.
 	local jumping = humanoid:GetState() == Enum.HumanoidStateType.Jumping
 	if jumping and not get("WasJumping", false) and humanoid.JumpPower > 0 then
@@ -1412,13 +1111,13 @@ local function step(player: Player, deltaTime: number)
 	canJump = canJump and (jumping or now >= get("JumpReadyAt", 0))
 	humanoid.JumpPower = if canJump then rule("JumpPower") else 0
 
-	-- Up and down --------------------------------------------------------------------------------------
+	-- Up and down
 	local launchEndsAt: number = get("LaunchEndsAt", 0)
 	if around.Spring and rule("CanSpring") and now >= launchEndsAt and now >= get("SpringReadyAt", 0) then
 		launchEndsAt = now + Launch.Duration
 		keep(root, "LaunchSpeed", around.SpringSpeed)
 		keep(root, "LaunchEndsAt", launchEndsAt)
-		keep(root, "SpringReadyAt", now + rule("SpringCooldown"))
+		keep(root, "SpringReadyAt", now + (rule("SpringCooldown") or 0))
 		if isServer then
 			springs[root] = around.Spring
 		end
@@ -1431,13 +1130,7 @@ local function step(player: Player, deltaTime: number)
 		end
 	end
 	if flight then
-		local goal = if climbing
-			then flight.AscentSpeed
-			elseif flight.DiveSpeed and isHeld("Crouch") then -flight.DiveSpeed
-			else -flight.DescentRate
-		local from = root.AssemblyLinearVelocity.Y
-		local most = flight.VerticalAcceleration * deltaTime
-		vertical = from + math.clamp(goal - from, -most, most)
+		vertical = Forces.computeFlightVertical(root, flight, climbing, isHeld("Crouch"), deltaTime)
 	end
 	if now < launchEndsAt then
 		vertical = get("LaunchSpeed")
@@ -1453,7 +1146,7 @@ local function step(player: Player, deltaTime: number)
 	force.Enabled = lift ~= 0
 	push *= FLAT
 
-	-- Sideways -----------------------------------------------------------------------------------------
+	-- Sideways
 	-- Humanoid overrides external forces/friction, so custom movement controls horizontal velocity via LinearVelocity.
 	if move and move.Steer == "Camera" and now >= get("SteersAt", 0) then
 		local most = math.rad(move.TurnRate :: number) * deltaTime
@@ -1466,76 +1159,25 @@ local function step(player: Player, deltaTime: number)
 	if not get("Drifting", false) and (from - measured).Magnitude > Predicted.VelocityTolerance then
 		from = measured
 	end
-	if move and move.StopsAtWall then
-		local course = if move.Grip and get("Drifting", false) then from else get("MoveDirection")
-		if
-			course.Magnitude > 0 and Hitbox.FindWall(root, hitbox, size, course, { character }, true, move.StopsAtWall)
-		then
-			finish("End")
-		end
-	end
-	if move and move.Crashes then
-		local crashAt: number = get("CrashAt", 0)
-		if crashAt == 0 and now >= get("ThrowEndsAt", 0) and from.Magnitude >= move.Crashes.MinSpeed then
-			local wall = Hitbox.FindWall(root, hitbox, size, from, { character }, true, from.Magnitude * deltaTime)
-			if wall and -from:Dot(wall) >= move.Crashes.MinSpeed then
-				crashAt = now + (move.Crashes.Grace or 0)
-				keep(root, "CrashAt", crashAt)
-			end
-		end
-		if crashAt > 0 and now >= crashAt then
-			finish("Crash")
-		end
-	end
-	if move and move.Kicks and now >= get("ThrowEndsAt", 0) and get("WallsUsed", 0) < move.Kicks.Max then
-		local kicks = move.Kicks
-		-- Check actual velocity first, then intended MoveDirection (in case already pressed flush against a wall).
-		for _, course in { from, get("MoveDirection") :: Vector3 } do
-			if course.Magnitude < 1e-3 then
-				continue
-			end
-			local travel = kicks.Range + math.max(from.Magnitude, speed) * deltaTime
-			local wall = Hitbox.FindWall(root, hitbox, size, course, { character }, true, travel)
-			local into = if wall then -course.Unit:Dot(wall) else 0
-			if not wall or into < KICK_STEERING then
-				continue
-			end
-			local along = course.Unit + wall * into
-			local out = math.max(into, kicks.MinAway)
-			local away = if along.Magnitude > 1e-3
-				then along.Unit * math.sqrt(1 - math.min(out, 1) ^ 2) + wall * out
-				else wall
-			away = roundedVector(away).Unit
-			keep(root, "MoveDirection", away)
-			keep(root, "SteersAt", now + kicks.SteerDelay)
-			keep(root, "WallsUsed", get("WallsUsed", 0) + 1)
-			MoveSim.Throw(root, away * kicks.Speed, kicks.Duration)
-			MoveSim.Launch(root, kicks.UpSpeed)
-			if kicks.StaminaGain and kicks.StaminaGain > 0 then
-				keep(
-					root,
-					"StaminaUsed",
-					math.max(0, get("StaminaUsed", 0) - math.round(kicks.StaminaGain * STAMINA_UNITS))
-				)
-			end
-			root.CFrame = CFrame.lookAlong(root.Position, away)
-			report("Kick")
-			break
-		end
-	end
-	if move and move.Ricochets then
-		local ricochets = move.Ricochets
-		local direction: Vector3 = get("MoveDirection")
-		local passes = rule("PassesCharacters")
-		local wall = Hitbox.FindWall(root, hitbox, size, direction, { character }, passes, speed * deltaTime)
-		if wall and direction:Dot(wall) < 0 then
-			keep(root, "MoveDirection", (direction - 2 * direction:Dot(wall) * wall).Unit)
-			keep(root, "SteersAt", now + ricochets.BounceSteerDelay)
-			local most = ricochets.MaxDuration - pick(move.Duration, get("MoveCharge", 0))
-			keep(root, "ExtraTime", math.min(get("ExtraTime", 0) + ricochets.WallBounceExtension, most))
-			report("Ricochet")
-		end
-	end
+	Impacts.stepStopsAtWall(character, root, hitbox, size, move, from, get, finish)
+	Impacts.stepCrashes(character, root, hitbox, size, move, from, now, deltaTime, get, keep, finish)
+	Impacts.stepKicks(
+		character,
+		root,
+		hitbox,
+		size,
+		move,
+		from,
+		speed,
+		now,
+		deltaTime,
+		get,
+		keep,
+		MoveSim.Throw,
+		MoveSim.Launch,
+		report
+	)
+	Impacts.stepRicochets(character, root, hitbox, size, move, speed, now, deltaTime, get, keep, rule, pick, report)
 	local velocity: Vector3
 	local sliding = true -- false lets Humanoid drive velocity normally
 	if pull then
@@ -1580,7 +1222,7 @@ local function step(player: Player, deltaTime: number)
 		sliding = isInverted or traction < 1 or push ~= Vector3.zero or velocity ~= goal
 		if isInverted then -- manually rotate toward inverted direction so Humanoid faces properly
 			if speed > 0 and wanted.Magnitude > 0 then
-				local look = (root.CFrame.LookVector * FLAT).Unit
+				local look = Math.safeUnit(root.CFrame.LookVector * FLAT, wanted.Unit)
 				local most = math.rad(Momentum.TurnRate.Slow) * deltaTime
 				root.CFrame = CFrame.lookAlong(root.Position, MoveSim.TurnToward(look, wanted.Unit, most))
 			end
@@ -1599,135 +1241,13 @@ local function step(player: Player, deltaTime: number)
 	drift.Enabled = sliding
 end
 
--- Client PostSimulation: updates virtual Touch input for active Bounce/Grab/Strike moves.
--- Skips mispredict replay steps where local player is rewound while remote characters remain at current positions.
-local newestStep = 0
-local function updateTouch()
-	local now = time()
-	if now <= newestStep then
-		return
-	end
-	newestStep = now
-	local player = Players.LocalPlayer
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local inputs = player:FindFirstChild(Predicted.InputContext)
-	local touch = inputs and inputs:FindFirstChild(Predicted.TouchInput) :: any
-	if not touch then
-		return
-	end
-	local move = root and moves[MoveSim.CurrentMove(root) or ""]
-	local touching = false
-	if root and move and move.Bounces then
-		touching = findTouched(root, Predicted.KillerTag, move.Bounces.ContactRange) ~= nil
-	elseif root and move and move.Grabs then
-		touching = findTouched(root, Predicted.KillerTag, move.Grabs.ContactRange) ~= nil
-	elseif root and move and move.Strikes then
-		local tag = if move.Strikes.Killers then Predicted.KillerTag else Predicted.StrikableTag
-		touching = findTouched(root, tag, move.Strikes.ContactRange) ~= nil
-	end
-	if touch:GetState() ~= touching then
-		touch:Fire(touching)
-	end
-end
-
--- Client: enables PredictionMode.On for MoveRules, MoveEffects, and MoveState (Roblox doesn't auto-predict
--- Configuration/welded parts, so plain replication would overwrite local state).
--- MoveGates stays unpredicted since only the server writes it, avoiding mispredicts.
-local function predictOwnState()
-	local function watchRoot(root: Instance)
-		local function predict(child: Instance)
-			if child.Name == RULES or child.Name == EFFECTS or child.Name == STATE then
-				RunService:SetPredictionMode(child, Enum.PredictionMode.On)
-			end
-		end
-		root.ChildAdded:Connect(predict)
-		for _, child in root:GetChildren() do
-			predict(child)
-		end
-	end
-	local function watchCharacter(character: Model)
-		local root = character:FindFirstChild("HumanoidRootPart")
-		if root then
-			watchRoot(root)
-			return
-		end
-		local connection: RBXScriptConnection?
-		connection = character.ChildAdded:Connect(function(child)
-			if child.Name == "HumanoidRootPart" then
-				if connection then
-					connection:Disconnect()
-				end
-				watchRoot(child)
-			end
-		end)
-	end
-	local player = Players.LocalPlayer
-	player.CharacterAdded:Connect(watchCharacter)
-	if player.Character then
-		watchCharacter(player.Character)
-	end
-end
-
--- Client: clears residual prediction ownership when a CarryTag weld is removed.
--- Roblox keeps predicting the previously carried character even after un-welding;
--- cycling PredictionMode Off -> Automatic on the model, Humanoid, and BaseParts resets it.
-local function stopPredictingCarried()
-	local others: { [Instance]: Model } = {}
-	local function watch(weld: Instance)
-		local character = Players.LocalPlayer.Character
-		local part0, part1 = (weld :: Weld).Part0, (weld :: Weld).Part1
-		if not character or not part0 or not part1 then
-			return
-		end
-		local other = if part1.Parent == character
-			then part0.Parent
-			elseif part0.Parent == character then part1.Parent
-			else nil
-		if other and other:IsA("Model") then
-			others[weld] = other
-		end
-	end
-	local function forget(other: Model)
-		local predicted: { Instance } = { other }
-		for _, descendant in other:GetDescendants() do
-			if descendant:IsA("BasePart") or descendant:IsA("Humanoid") then
-				table.insert(predicted, descendant)
-			end
-		end
-		for _, mode in { Enum.PredictionMode.Off, Enum.PredictionMode.Automatic } do
-			for _, instance in predicted do
-				RunService:SetPredictionMode(instance, mode)
-			end
-		end
-	end
-	CollectionService:GetInstanceAddedSignal(Predicted.CarryTag):Connect(watch)
-	CollectionService:GetInstanceRemovedSignal(Predicted.CarryTag):Connect(function(weld)
-		local other = others[weld]
-		others[weld] = nil
-		if not other then
-			return
-		end
-		RunService.PostSimulation:Wait() -- wait a step so physics unlinks the characters
-		for _, still in others do
-			if still == other then
-				return -- picked up again
-			end
-		end
-		forget(other)
-	end)
-	for _, weld in CollectionService:GetTagged(Predicted.CarryTag) do
-		watch(weld)
-	end
-end
-
 -- Starts the MoveSim loop (call once after Lock).
 function MoveSim.Start()
 	assert(isLocked, "MoveSim.Lock comes first")
 	Surroundings.Start()
 	if not isServer then
-		predictOwnState()
-		stopPredictingCarried()
+		Prediction.predictOwnState(RULES, EFFECTS, STATE)
+		Prediction.stopPredictingCarried(Predicted.CarryTag)
 	end
 	-- Run after default player controls (RenderPriority.Last) for deterministic ordering.
 	RunService:BindToSimulation(function(deltaTime)
@@ -1756,7 +1276,11 @@ function MoveSim.Start()
 			end
 		end)
 	else
-		RunService.PostSimulation:Connect(updateTouch)
+		RunService.PostSimulation:Connect(function()
+			Touch.updateTouch(function(root)
+				return moves[MoveSim.CurrentMove(root) or ""]
+			end, bodyGroup, TOUCH_CONFIG)
+		end)
 	end
 end
 

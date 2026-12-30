@@ -84,7 +84,9 @@ function TimedEffects.Start(
 	ignoreImmunity: boolean?
 ): Tracker.Tracker
 	if character:GetAttribute("StatusImmune") == true and not ignoreImmunity then
-		return Tracker.new()
+		local blocked = Tracker.new()
+		blocked:Clean() -- dispose anything callers attach to the ignored effect tracker
+		return blocked
 	end
 	TimedEffects.End(character, name)
 	local tracker = Tracker.new()
