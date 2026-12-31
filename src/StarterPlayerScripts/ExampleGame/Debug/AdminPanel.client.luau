@@ -96,7 +96,9 @@ end
 
 local function addButton(row: Frame, text: string, onPressed: () -> ()): TextButton
 	local button = addItem("TextButton", row, text) :: TextButton
-	button.Activated:Connect(onPressed)
+	button.Activated:Connect(function()
+		onPressed()
+	end)
 	return button
 end
 

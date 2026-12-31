@@ -19,7 +19,7 @@ require(ReplicatedStorage.ExampleGame.Shared.GameSetup) -- before MoveSim starts
 
 local HELD_INPUTS = { Sprint = true, Crouch = true }
 
-local defaultConfig = (require :: any)(Characters[RoundConfig.LobbyCharacter])
+local defaultConfig = (require :: any)(Characters:WaitForChild(RoundConfig.LobbyCharacter))
 local intents: { [Player]: CharacterBody.Intents } = {} -- held inputs persisted across respawns
 
 local function onCharacterAdded(player: Player, character: Model)

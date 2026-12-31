@@ -22,8 +22,8 @@ end
 function MapProp.FindTagged(part: Instance, tag: string): Prop?
 	local at: Instance? = part
 	while at and at ~= workspace do
-		if at:HasTag(tag) and MapProp.Is(at) then
-			return at :: Prop
+		if at:HasTag(tag) and (at:IsA("BasePart") or at:IsA("Model")) then
+			return at
 		end
 		at = at.Parent
 	end

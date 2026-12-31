@@ -91,13 +91,13 @@ function CharacterExpressions.Attach(character: Model)
 			return faces.Dead or faces.Injured or faces.Normal
 		end
 		if os.clock() < damageUntil and faces.DamageTaken then
-			return faces.DamageTaken
+			return faces.DamageTaken :: string?
 		end
 		if character:GetAttribute(EmoteConfig.Attribute) and faces.Emote then
-			return faces.Emote
+			return faces.Emote :: string?
 		end
 		if character:GetAttribute("Working") and faces.Working then
-			return faces.Working
+			return faces.Working :: string?
 		end
 		local hp = character:GetAttribute(Attributes.Health)
 		local maxHp = character:GetAttribute(Attributes.MaxHealth)

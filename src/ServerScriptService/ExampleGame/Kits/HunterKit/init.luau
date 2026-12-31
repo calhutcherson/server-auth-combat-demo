@@ -45,8 +45,9 @@ return {
 
 	Reactivate = function(session: Session, slot: number)
 		local id = session:AbilityIn(slot) :: string
-		if id == "FoundYou" and session.Data.FoundYouSlam then
-			session.Data.FoundYouSlam()
+		local slam: (() -> ())? = session.Data.FoundYouSlam
+		if id == "FoundYou" and slam then
+			slam()
 		end
 	end,
 }

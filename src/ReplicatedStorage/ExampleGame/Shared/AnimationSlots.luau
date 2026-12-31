@@ -81,11 +81,11 @@ AnimationPlayer.UseResolver(function(character, group, moment)
 		if moment == "BasicAttack" and own and own.ClawAlt and own.ClawAlt ~= "" then
 			local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if root and MoveSim.StateOf(root, "SwingAlt") == true then
-				return own.ClawAlt
+				return own.ClawAlt :: string
 			end
 		end
 		local id = own and own[moment]
-		return if id and id ~= "" then id else nil
+		return if type(id) == "string" and id ~= "" then id else nil
 	end
 	return nil
 end)

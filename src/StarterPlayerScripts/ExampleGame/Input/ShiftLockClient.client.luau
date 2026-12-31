@@ -41,7 +41,7 @@ local watchedActions: { [Instance]: true } = {}
 local watchedBindings: { [Instance]: true } = {}
 local isRebinding = false
 
-local function watchBinding(action: Instance, binding: Instance)
+local function watchBinding(action: Instance, binding: InputBinding)
 	if watchedBindings[binding] then
 		return
 	end
