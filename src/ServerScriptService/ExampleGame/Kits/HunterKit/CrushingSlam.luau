@@ -67,8 +67,7 @@ function CrushingSlam.Use(session: Session, slot: number)
 					Status.Shackled(
 						survivor,
 						Config.ShackledDuration,
-						HunterKit.Abilities.BloomingVine.ShackledSpeedScale,
-						session.Tracker
+						HunterKit.Abilities.BloomingVine.ShackledSpeedScale
 					)
 					table.insert(revealed, survivor.Character)
 				end

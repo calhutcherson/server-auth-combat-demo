@@ -27,13 +27,20 @@ local diveFilter: { Instance } = {}
 local function castFloor(character: Model, root: BasePart, hitbox: CFrame, size: Vector3, reach: number): RaycastResult?
 	local radius = math.clamp(math.min(size.X, size.Z) * 0.3, MIN_SLOPE_RADIUS, MAX_SLOPE_RADIUS)
 	local castLen = math.max(reach - radius, 0.05)
+	table.clear(diveFilter)
 	diveFilter[1] = character
-	diveRayParams.FilterDescendantsInstances = diveFilter
 	diveRayParams.CollisionGroup = root.CollisionGroup
 	-- Spherecast bridges narrow slope seams/bevels while ending at the same bottom reach as a center ray.
-	local hit = workspace:Spherecast(hitbox.Position, radius, -Vector3.yAxis * castLen, diveRayParams)
-	diveFilter[1] = nil :: any
-	return hit
+	while true do
+		diveRayParams.FilterDescendantsInstances = diveFilter
+		local hit = workspace:Spherecast(hitbox.Position, radius, -Vector3.yAxis * castLen, diveRayParams)
+		local model = hit and hit.Instance:FindFirstAncestorOfClass("Model")
+		if not model or not model:FindFirstChildOfClass("Humanoid") then
+			table.clear(diveFilter)
+			return hit
+		end
+		table.insert(diveFilter, model)
+	end
 end
 
 -- Returns the walkable floor normal beneath the character, or nil if airborne / steeper than WallMaxSlope.

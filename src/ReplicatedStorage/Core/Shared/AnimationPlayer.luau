@@ -182,7 +182,7 @@ function AnimationPlayer.Play(character: Model, group: string, moment: string)
 		elseif not lasting[animation.AnimationId] then
 			track.Looped = false -- non-lasting animations must not loop
 		end
-		if group ~= MOVEMENT and (track.Length == 0 or track.Priority == Enum.AnimationPriority.Core) then
+		if group ~= MOVEMENT and track.Length > 0 and track.Priority == Enum.AnimationPriority.Core then
 			track.Priority = Enum.AnimationPriority.Action
 		end
 	end
@@ -221,7 +221,13 @@ function AnimationPlayer.SetMovement(character: Model, moment: string?, speed: n
 		end
 	end
 	if animationId and isNew then
-		local track = current or animator:LoadAnimation(animations[animationId])
+		local track: AnimationTrack
+		if current then
+			track = current
+		else
+			makeRoom(animator, MAX_TRACKS - 1)
+			track = animator:LoadAnimation(animations[animationId])
+		end
 		local resumeHold = hold and heldSlot[character] == animationId and track.Length > 0
 		-- Resume from current TimePosition if a looping track was still fading.
 		local from = if resumeHold

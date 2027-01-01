@@ -53,7 +53,7 @@ type Fields = {
 	Tracker: Tracker.Tracker, -- cleaned when the session ends
 	Ended: boolean,
 	Data: { [string]: any },
-	_silencedUntil: number, -- os.clock()
+	_silences: { [string]: number }, -- [source] = os.clock() end timestamp
 	_kit: Kit,
 	_slots: { string },
 	_active: { [string]: Ability }, -- by ability id
@@ -63,6 +63,7 @@ type Fields = {
 }
 
 local Attributes = KitConfig.Attributes
+local DEFAULT_SILENCE = "default"
 
 local Session = {}
 Session.__index = Session
@@ -70,7 +71,22 @@ export type Session = typeof(setmetatable({} :: Fields, Session))
 
 local sessions: { [Player]: Session } = {}
 local gates: { (player: Player, character: Model) -> string? } = {}
+local abilityGates: { (player: Player, character: Model) -> string? } = {}
 local beginListeners: { (player: Player) -> () } = {}
+
+local function abilityGateReason(player: Player): string?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	for _, gate in abilityGates do
+		local reason = gate(player, character)
+		if reason then
+			return reason
+		end
+	end
+	return nil
+end
 
 local function call(callback: any, ...: any)
 	if callback then
@@ -148,7 +164,7 @@ function Session.ResetCooldowns(self: Session)
 	end
 	table.clear(self._readyAt)
 	self._lockedUntil = 0
-	self._silencedUntil = 0
+	table.clear(self._silences)
 	self.Player:SetAttribute(Attributes.LockEndsAt, nil)
 	self.Player:SetAttribute(Attributes.SilenceEndsAt, nil)
 end
@@ -158,19 +174,68 @@ function Session.IsBusy(self: Session): boolean
 	return next(self._active) ~= nil
 end
 
--- Silences abilities for `seconds` (does not block basic attacks or passives; never shortens existing silence).
-function Session.Silence(self: Session, seconds: number)
+local function syncSilence(self: Session)
+	local now = os.clock()
+	local endsAt = 0
+	for key, expiry in self._silences do
+		if expiry > now then
+			endsAt = math.max(endsAt, expiry)
+		else
+			self._silences[key] = nil
+		end
+	end
+	if endsAt > now then
+		self.Player:SetAttribute(Attributes.SilenceEndsAt, workspace:GetServerTimeNow() + (endsAt - now))
+	else
+		self.Player:SetAttribute(Attributes.SilenceEndsAt, nil)
+	end
+end
+
+-- Silences abilities for `seconds` under `source` (does not block basic attacks or passives; never shortens an active silence for `source`).
+function Session.Silence(self: Session, seconds: number, source: string?)
 	local character = self.Player.Character
 	if character and character:GetAttribute("StatusImmune") == true then
 		return
 	end
-	local left = math.max(self:SilenceLeft(), seconds)
-	self._silencedUntil = os.clock() + left
-	self.Player:SetAttribute(Attributes.SilenceEndsAt, workspace:GetServerTimeNow() + left)
+	if seconds <= 0 then
+		return
+	end
+	local now = os.clock()
+	local key = source or DEFAULT_SILENCE
+	local current = self._silences[key]
+	if current and current > now and now + seconds <= current then
+		return
+	end
+	self._silences[key] = now + seconds
+	syncSilence(self)
+end
+
+-- Clears one silence source (or all active silences if `source` is omitted) without resetting cooldowns.
+function Session.ClearSilence(self: Session, source: string?)
+	if source ~= nil then
+		if self._silences[source] == nil then
+			return
+		end
+		self._silences[source] = nil
+	elseif next(self._silences) == nil then
+		return
+	else
+		table.clear(self._silences)
+	end
+	syncSilence(self)
 end
 
 function Session.SilenceLeft(self: Session): number
-	return math.max(self._silencedUntil - os.clock(), 0)
+	local now = os.clock()
+	local endsAt = 0
+	for key, expiry in self._silences do
+		if expiry > now then
+			endsAt = math.max(endsAt, expiry)
+		else
+			self._silences[key] = nil
+		end
+	end
+	return math.max(endsAt - now, 0)
 end
 
 -- Multiplies the remaining cooldown of `abilityId` by `scale`.
@@ -200,6 +265,10 @@ function Session.CanActivate(self: Session, slot: number): (boolean, string?)
 	local abilityId = self._slots[slot]
 	if self.Ended then
 		return false, "session ended"
+	end
+	local abilityBlocked = abilityGateReason(self.Player)
+	if abilityBlocked then
+		return false, abilityBlocked
 	elseif not abilityId then
 		return false, "empty slot"
 	elseif self:SilenceLeft() > 0 then
@@ -296,6 +365,7 @@ function Session.End(self: Session, reason: string)
 	for _, attribute in { Attributes.Active, Attributes.LockEndsAt, Attributes.SilenceEndsAt } do
 		self.Player:SetAttribute(attribute, nil)
 	end
+	table.clear(self._silences)
 end
 
 local function watchCharacter(self: Session, character: Model)
@@ -330,7 +400,7 @@ function KitSessions.Create(player: Player, config: CharacterConfig, kit: Kit?):
 		Tracker = Tracker.new(),
 		Ended = false,
 		Data = {},
-		_silencedUntil = 0,
+		_silences = {},
 		_kit = kit or {},
 		_slots = {},
 		_active = {},
@@ -373,6 +443,11 @@ end
 -- Registers a callback that can block ability activation by returning a reason string.
 function KitSessions.AddGate(gate: (player: Player, character: Model) -> string?)
 	table.insert(gates, gate)
+end
+
+-- Registers a callback that blocks ability activation without entering HeldBy / BlockReason.
+function KitSessions.AddAbilityGate(gate: (player: Player, character: Model) -> string?)
+	table.insert(abilityGates, gate)
 end
 
 -- Registers a non-yielding listener called whenever any ability starts.
@@ -419,6 +494,10 @@ function KitSessions.RequestActivate(player: Player, slot: unknown, payload: unk
 	local blocked = KitSessions.BlockReason(player)
 	if blocked then
 		return false, blocked
+	end
+	local abilityBlocked = abilityGateReason(player)
+	if abilityBlocked then
+		return false, abilityBlocked
 	end
 	local id = session._slots[slot]
 	if id and session._kit.Press then

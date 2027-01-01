@@ -9,6 +9,7 @@ local CombatConfig = require(ReplicatedStorage.Core.Configs.CombatConfig)
 
 local Multipliers = CombatConfig.Multipliers :: { [string]: string }
 local LowestCounts = CombatConfig.LowestCounts :: { [string]: boolean }
+local MultiplierBounds = CombatConfig.MultiplierBounds :: { [string]: { Min: number?, Max: number? } }
 
 type Sources = { [string]: { [string]: number } } -- [source][multiplierKey]
 local buffs: { [Model]: Sources } = setmetatable({}, { __mode = "k" }) :: any
@@ -40,6 +41,17 @@ function CombatBuffs.Set(character: Model, source: string, multipliers: { [strin
 	for key, multiplier in multipliers do
 		assert(Multipliers[key], `Unknown multiplier "{key}"`)
 		assert(multiplier >= 0 and multiplier < math.huge, `Bad multiplier from "{source}"`)
+		local bounds = MultiplierBounds[key]
+		if bounds then
+			assert(
+				bounds.Min == nil or multiplier >= bounds.Min,
+				`Multiplier "{key}" from "{source}" must be >= {bounds.Min}`
+			)
+			assert(
+				bounds.Max == nil or multiplier <= bounds.Max,
+				`Multiplier "{key}" from "{source}" must be <= {bounds.Max}`
+			)
+		end
 	end
 	buffs[character] = buffs[character] or {}
 	buffs[character][source] = table.clone(multipliers)

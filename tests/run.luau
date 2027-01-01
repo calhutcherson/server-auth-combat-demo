@@ -9,6 +9,8 @@ local suites = {
 	require("./math.spec"),
 	require("./combat_buffs.spec"),
 	require("./health.spec"),
+	require("./hit_resolver.spec"),
+	require("./kit_sessions.spec"),
 }
 
 local passed = 0

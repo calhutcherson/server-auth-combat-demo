@@ -64,7 +64,7 @@ function NoEscape.Use(session: Session, slot: number)
 					return
 				end
 				trapped[victimBody.Character] = true
-				Status.Rooted(victimBody, Config.RootDuration, session.Tracker)
+				Status.Rooted(victimBody, Config.RootDuration)
 				AuraReveal.Reveal({ session.Player }, { victimBody.Character }, Config.HighlightDuration)
 			end,
 		}, session.Tracker)

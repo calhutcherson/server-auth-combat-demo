@@ -184,7 +184,7 @@ function FoundYou.Use(session: Session, slot: number)
 							Source = character,
 							Ability = ID,
 						})
-						Status.Silenced(victim.Character, Config.SilenceDuration, session.Tracker)
+						Status.Silenced(victim.Character, Config.SilenceDuration)
 						victim:Throw(slamDir * 22 + Vector3.yAxis * 6, 0.25)
 					end
 					local endlagTracker = Tracker.new()

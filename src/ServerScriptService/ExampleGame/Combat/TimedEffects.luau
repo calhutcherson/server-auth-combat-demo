@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local CombatConfig = require(ReplicatedStorage.Core.Configs.CombatConfig)
+local Lifecycle = require(ReplicatedStorage.Core.Shared.Lifecycle)
 local KitToolConfig = require(ReplicatedStorage.ExampleGame.Configs.KitToolConfig)
 local KitSessions = require(ServerScriptService.Core.KitSessions)
 local Tracker = require(ServerScriptService.Core.Tracker)
@@ -16,7 +17,7 @@ local STUNNED = CombatConfig.Attributes.Stunned
 local PREFIX = KitToolConfig.EffectPrefix
 local UNTIL_STUNNED = 0 -- attribute sentinel for "UntilStunned"
 
-type ActiveEffect = { tracker: Tracker.Tracker, version: number }
+type ActiveEffect = { tracker: Tracker.Tracker, version: number, onReduced: { (newRemaining: number) -> () } }
 local running: { [Model]: { [string]: ActiveEffect } } = setmetatable({}, { __mode = "k" }) :: any
 
 local TimedEffects = {}
@@ -69,18 +70,30 @@ function TimedEffects.ReduceMatching(
 							entry.tracker:Clean()
 						end
 					end)
+					for _, callback in table.clone(entry.onReduced) do
+						task.spawn(callback, newRemaining)
+					end
 				end
 			end
 		end
 	end
 end
 
+-- Registers a callback fired when ReduceMatching shortens the active effect above the cleanup threshold.
+function TimedEffects.OnReduced(character: Model, name: string, callback: (newRemaining: number) -> ())
+	local entry = running[character] and running[character][name]
+	if entry then
+		table.insert(entry.onReduced, callback)
+	end
+end
+
 -- Starts a timed effect and returns its Tracker. `duration` is seconds or "UntilStunned" (ends on next stun).
+-- `owner` is optional; when omitted, the effect stays owned by the victim's kit session (or round reset for NPCs).
 function TimedEffects.Start(
 	character: Model,
 	name: string,
 	duration: number | "UntilStunned",
-	owner: Tracker.Tracker,
+	owner: Tracker.Tracker?,
 	ignoreImmunity: boolean?
 ): Tracker.Tracker
 	if character:GetAttribute("StatusImmune") == true and not ignoreImmunity then
@@ -90,7 +103,7 @@ function TimedEffects.Start(
 	end
 	TimedEffects.End(character, name)
 	local tracker = Tracker.new()
-	local entry: ActiveEffect = { tracker = tracker, version = 1 }
+	local entry: ActiveEffect = { tracker = tracker, version = 1, onReduced = {} }
 	local effects = running[character] or {}
 	running[character] = effects
 	effects[name] = entry
@@ -98,10 +111,17 @@ function TimedEffects.Start(
 		tracker:Clean()
 	end
 	tracker:OnClean(function()
-		effects[name] = nil :: any
-		character:SetAttribute(PREFIX .. name, nil)
+		if effects[name] == entry then
+			effects[name] = nil :: any
+			if next(effects) == nil then
+				running[character] = nil
+			end
+			character:SetAttribute(PREFIX .. name, nil)
+		end
 	end)
-	owner:Own(tracker)
+	if owner then
+		owner:Own(tracker)
+	end
 	local player = Players:GetPlayerFromCharacter(character)
 	local session = player and KitSessions.Get(player)
 	if session and session.Tracker ~= owner then
@@ -129,5 +149,11 @@ function TimedEffects.Start(
 	end
 	return tracker
 end
+
+Lifecycle.OnReset(function()
+	for character in table.clone(running) do
+		TimedEffects.ClearMatching(character)
+	end
+end)
 
 return TimedEffects

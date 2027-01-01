@@ -243,9 +243,11 @@ function HitResolver.Damage(hit: Hit): Result
 	return resolveDamage(hit, {})
 end
 
--- Applies final damage resistance multiplier after flat bonuses.
+-- Applies final damage resistance and vulnerability multipliers after flat bonuses.
 addHook(damageHooks, function(context: DamageContext)
-	context.Amount *= math.min(CombatBuffs.Get(context.Target, "DamageTaken"), context.DamageTaken or 1)
+	local resistance = math.min(CombatBuffs.Get(context.Target, "DamageTaken"), context.DamageTaken or 1)
+	local vulnerability = math.max(CombatBuffs.Get(context.Target, "DamageVulnerability"), 1)
+	context.Amount *= resistance * vulnerability
 end, nil, "Reduction")
 
 -- Applies an unmitigated ability HP cost, always leaving at least CombatConfig.DrainLeaves HP.
