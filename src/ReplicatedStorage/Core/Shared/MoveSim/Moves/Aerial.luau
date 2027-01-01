@@ -9,9 +9,13 @@ local Hitbox = require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shar
 local State = require(script.Parent.Parent:WaitForChild("State"))
 
 local Predicted = MovementConfig.Predicted
+local Drift = MovementConfig.Drift
 local FLAT = Vector3.new(1, 0, 1)
 local FUEL_UNIT = State.FUEL_UNIT
 local CLING_STEERING = 0.3 -- min dot product of steering direction into wall normal to cling
+local FLOOR_NORMAL_EXTRA = 1.5 -- extra reach below DiveFloorReach to catch steep ramps during fast slides
+local MIN_SLOPE_RADIUS = 0.15
+local MAX_SLOPE_RADIUS = 0.6
 
 local Aerial = {}
 
@@ -20,7 +24,37 @@ local diveRayParams = RaycastParams.new()
 diveRayParams.RespectCanCollide = true
 local diveFilter: { Instance } = {}
 
--- Humanoid floor detection lags during fast downward dives, so raycast ahead for landing.
+local function castFloor(character: Model, root: BasePart, hitbox: CFrame, size: Vector3, reach: number): RaycastResult?
+	local radius = math.clamp(math.min(size.X, size.Z) * 0.3, MIN_SLOPE_RADIUS, MAX_SLOPE_RADIUS)
+	local castLen = math.max(reach - radius, 0.05)
+	diveFilter[1] = character
+	diveRayParams.FilterDescendantsInstances = diveFilter
+	diveRayParams.CollisionGroup = root.CollisionGroup
+	-- Spherecast bridges narrow slope seams/bevels while ending at the same bottom reach as a center ray.
+	local hit = workspace:Spherecast(hitbox.Position, radius, -Vector3.yAxis * castLen, diveRayParams)
+	diveFilter[1] = nil :: any
+	return hit
+end
+
+-- Returns the walkable floor normal beneath the character, or nil if airborne / steeper than WallMaxSlope.
+-- Pass `belowFeet` for a tighter ground check (e.g. crouch LongJump on slopes without allowing midair launches).
+function Aerial.floorNormal(
+	character: Model,
+	humanoid: Humanoid,
+	root: BasePart,
+	isLow: boolean,
+	belowFeet: number?
+): Vector3?
+	local hitbox, size = Hitbox.Get(character, humanoid, root, isLow)
+	local reach = size.Y / 2 + (belowFeet or (Predicted.DiveFloorReach + FLOOR_NORMAL_EXTRA))
+	local hit = castFloor(character, root, hitbox, size, reach)
+	if hit and hit.Normal.Y > Drift.WallMaxSlope then
+		return hit.Normal
+	end
+	return nil
+end
+
+-- Humanoid floor detection lags during fast downward dives, so sweep ahead for landing.
 function Aerial.hasLanded(
 	character: Model,
 	humanoid: Humanoid,
@@ -36,13 +70,8 @@ function Aerial.hasLanded(
 		return grounded and falling <= 0
 	end
 	local hitbox, size = Hitbox.Get(character, humanoid, root, get("Low", false))
-	diveFilter[1] = character
-	diveRayParams.FilterDescendantsInstances = diveFilter
-	diveRayParams.CollisionGroup = root.CollisionGroup
 	local reach = size.Y / 2 + Predicted.DiveFloorReach - falling * deltaTime
-	local hit = workspace:Raycast(hitbox.Position, -Vector3.yAxis * reach, diveRayParams) ~= nil
-	diveFilter[1] = nil :: any
-	return hit
+	return castFloor(character, root, hitbox, size, reach) ~= nil
 end
 
 -- Verifies the character still has a grippable wall behind them and no floor underneath.
