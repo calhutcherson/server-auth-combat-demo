@@ -179,7 +179,9 @@ function Projectiles.Launch(options: Options, owner: Tracker.Tracker): Projectil
 	part.CanCollide = false
 	part.CanTouch = false
 	part.CanQuery = false
-	part.Position = options.From
+	local dir = options.Velocity.Unit
+	local up = if math.abs(dir.Y) > 0.99 then Vector3.xAxis else Vector3.yAxis
+	part.CFrame = CFrame.lookAt(options.From, options.From + dir, up)
 	KitModels.Dress(part, options.Caster.Character, options.Name)
 	local tracker = Tracker.new()
 	tracker:TrackInstance(part)
