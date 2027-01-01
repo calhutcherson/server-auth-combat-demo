@@ -1009,9 +1009,14 @@ function CharacterBody.new(character: Model, config: CharacterConfig, intents: I
 	end
 
 	humanoid.UseJumpPower = true
+	humanoid.MaxSlopeAngle = math.deg(math.acos(Drift.WallMaxSlope)) -- keep Humanoid walkable slope synced with Hitbox/MoveSim wall threshold
 	self._connections = {
 		humanoid.StateChanged:Connect(function(old, new)
 			-- Wait until the Jumping state exits before zeroing JumpPower for cooldown, otherwise the jump is cancelled immediately. Ignore attempts when JumpPower is 0 (e.g. crouched).
+			-- MoveSim handles jump cooldowns for predicted players.
+			if self._player then
+				return
+			end
 			if new == Enum.HumanoidStateType.Jumping and humanoid.JumpPower > 0 then
 				self._jumpReadyAt = time() + self.Config.Movement.JumpCooldown
 			elseif old == Enum.HumanoidStateType.Jumping and time() < self._jumpReadyAt then
