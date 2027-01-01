@@ -3,11 +3,50 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local MovementConfig =
+	require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Configs"):WaitForChild("MovementConfig"))
 local Hitbox = require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shared"):WaitForChild("Hitbox"))
 local State = require(script.Parent.Parent:WaitForChild("State"))
 
+local Drift = MovementConfig.Drift
+local MARGIN = MovementConfig.StandingRoomMargin
 local STAMINA_UNITS = State.STAMINA_UNITS
 local KICK_STEERING = 0.2 -- min dot product into wall normal to wall-kick (shallower angles slide)
+
+local crashRayParams = RaycastParams.new()
+crashRayParams.RespectCanCollide = true
+local crashIgnored: { Instance } = {}
+
+-- Raycasts from root center as a fallback when a Blockcast starts flush/overlapping a wall (< ~0.6 studs away).
+local function findCloseWall(
+	character: Model,
+	root: BasePart,
+	size: Vector3,
+	direction: Vector3,
+	travel: number
+): Vector3?
+	if not (direction.Magnitude >= 1e-6) then
+		return nil
+	end
+	local reach = direction.Unit * (math.max(size.X, size.Z) / 2 + Drift.WallProbe + MARGIN + travel)
+	table.clear(crashIgnored)
+	crashIgnored[1] = character
+	crashRayParams.CollisionGroup = root.CollisionGroup
+	while true do
+		crashRayParams.FilterDescendantsInstances = crashIgnored
+		local hit = workspace:Raycast(root.Position, reach, crashRayParams)
+		local model = if hit then hit.Instance:FindFirstAncestorOfClass("Model") else nil
+		if model and model:FindFirstChildOfClass("Humanoid") then
+			table.insert(crashIgnored, model)
+		elseif not hit or math.abs(hit.Normal.Y) > Drift.WallMaxSlope then
+			table.clear(crashIgnored)
+			return nil
+		else
+			table.clear(crashIgnored)
+			return Vector3.new(hit.Normal.X, 0, hit.Normal.Z).Unit
+		end
+	end
+end
 
 local Impacts = {}
 
@@ -50,7 +89,9 @@ function Impacts.stepCrashes(
 	end
 	local crashAt: number = get("CrashAt", 0)
 	if crashAt == 0 and now >= get("ThrowEndsAt", 0) and from.Magnitude >= move.Crashes.MinSpeed then
-		local wall = Hitbox.FindWall(root, hitbox, size, from, { character }, true, from.Magnitude * deltaTime)
+		local travel = from.Magnitude * deltaTime
+		local wall = Hitbox.FindWall(root, hitbox, size, from, { character }, true, travel)
+			or findCloseWall(character, root, size, from, travel)
 		if wall and -from:Dot(wall) >= move.Crashes.MinSpeed then
 			crashAt = now + (move.Crashes.Grace or 0)
 			keep(root, "CrashAt", crashAt)
