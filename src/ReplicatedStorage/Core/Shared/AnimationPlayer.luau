@@ -24,7 +24,11 @@ local lasting: { [string]: true } = {} -- looping/sustained animations stopped e
 local slots: { [string]: { [string]: string } } = {} -- default animation IDs by [group][moment]
 local others: { [string]: { [string]: { string } } } = {} -- alternate animation IDs returned by custom resolvers
 local loopedGroups: { [string]: Enum.AnimationPriority } = {}
+local holdMoments: { [string]: true } = {} -- movement slots that play once and freeze on their last pose
+local heldSlot: { [Model]: string } = setmetatable({}, { __mode = "k" }) :: any -- tracks active held animationId so hitches/rollbacks never replay from 0
+local loopedSlots: { [string]: true } = {} -- non-movement slots forced to loop regardless of authored Loop flag
 local resolver: Resolver? = nil
+local HOLD_MARGIN = 0.04 -- stop just before track.Length so Roblox does not auto-stop the track
 
 local function add(group: string, animationId: string?, isLasting: boolean): boolean
 	if not animationId or animationId == "" then
@@ -63,6 +67,16 @@ function AnimationPlayer.AddOther(group: string, moment: string, animationId: st
 		others[group][moment] = others[group][moment] or {}
 		table.insert(others[group][moment], animationId :: string)
 	end
+end
+
+-- Marks a Movement slot to play once and hold its final pose instead of looping (e.g. LongJump).
+function AnimationPlayer.HoldLastFrame(moment: string)
+	holdMoments[moment] = true
+end
+
+-- Forces a specific non-movement slot to loop even if the uploaded clip has Loop = false.
+function AnimationPlayer.LoopSlot(group: string, moment: string)
+	loopedSlots[group .. "\0" .. moment] = true
 end
 
 -- Forces all animations in this group to loop with the given priority.
@@ -162,8 +176,15 @@ function AnimationPlayer.Play(character: Model, group: string, moment: string)
 	if priority then
 		track.Looped = true
 		track.Priority = priority
-	elseif not lasting[animation.AnimationId] then
-		track.Looped = false -- non-lasting animations must not loop
+	else
+		if loopedSlots[group .. "\0" .. moment] then
+			track.Looped = true
+		elseif not lasting[animation.AnimationId] then
+			track.Looped = false -- non-lasting animations must not loop
+		end
+		if group ~= MOVEMENT and (track.Length == 0 or track.Priority == Enum.AnimationPriority.Core) then
+			track.Priority = Enum.AnimationPriority.Action
+		end
 	end
 	track:Play()
 end
@@ -187,6 +208,10 @@ function AnimationPlayer.SetMovement(character: Model, moment: string?, speed: n
 			table.insert(rest, track)
 		end
 	end
+	local hold = moment ~= nil and holdMoments[moment] == true
+	if not hold or heldSlot[character] ~= animationId then
+		heldSlot[character] = nil
+	end
 	local isNew = animationId ~= nil and not (current and current.IsPlaying)
 	for _, track in rest do
 		if track.IsPlaying then
@@ -197,13 +222,31 @@ function AnimationPlayer.SetMovement(character: Model, moment: string?, speed: n
 	end
 	if animationId and isNew then
 		local track = current or animator:LoadAnimation(animations[animationId])
-		local from = if current then current.TimePosition else 0 -- resume from current TimePosition if the track was still fading
-		track.Looped = true
+		local resumeHold = hold and heldSlot[character] == animationId and track.Length > 0
+		-- Resume from current TimePosition if a looping track was still fading.
+		local from = if resumeHold
+			then math.max(track.Length - HOLD_MARGIN, 0)
+			elseif current and not hold then current.TimePosition
+			else 0
+		track.Looped = not hold
 		track.Priority = Enum.AnimationPriority.Movement -- above Roblox defaults, below action animations
-		track:Play(FADE, 1, speed)
+		track:Play(if resumeHold then 0 else FADE, 1, if resumeHold then 0 else speed)
 		track.TimePosition = from
-	elseif current and current.Speed ~= speed then
-		current:AdjustSpeed(speed)
+		if hold then
+			heldSlot[character] = animationId
+		end
+	elseif current then
+		if hold and current.Length > 0 and current.TimePosition >= math.max(current.Length - HOLD_MARGIN, 0) then
+			local stopAt = math.max(current.Length - HOLD_MARGIN, 0)
+			if current.Speed ~= 0 then
+				current:AdjustSpeed(0)
+			end
+			if current.TimePosition > stopAt then
+				current.TimePosition = stopAt
+			end
+		elseif current.Speed ~= speed then
+			current:AdjustSpeed(speed)
+		end
 	end
 end
 
