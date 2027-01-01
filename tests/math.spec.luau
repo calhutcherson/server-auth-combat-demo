@@ -1,71 +1,9 @@
+--!strict
 local Harness = require("./harness")
 
 local MOVEMENT_CONFIG_PATH = "src/ReplicatedStorage/Core/Configs/MovementConfig.luau"
 local STATE_PATH = "src/ReplicatedStorage/Core/Shared/MoveSim/State.luau"
 local MATH_PATH = "src/ReplicatedStorage/Core/Shared/MoveSim/Math.luau"
-
-local function makeVector3Stub()
-	local Vector3Stub = {}
-	local mt = {}
-
-	local function new(x: number, y: number, z: number)
-		return setmetatable({ X = x, Y = y, Z = z }, mt)
-	end
-
-	function mt.__add(a: any, b: any)
-		return new(a.X + b.X, a.Y + b.Y, a.Z + b.Z)
-	end
-	function mt.__sub(a: any, b: any)
-		return new(a.X - b.X, a.Y - b.Y, a.Z - b.Z)
-	end
-	function mt.__mul(a: any, b: any)
-		if type(a) == "number" then
-			return new(a * b.X, a * b.Y, a * b.Z)
-		end
-		return new(a.X * b, a.Y * b, a.Z * b)
-	end
-	function mt.__div(a: any, b: number)
-		return new(a.X / b, a.Y / b, a.Z / b)
-	end
-	function mt.__eq(a: any, b: any)
-		return a.X == b.X and a.Y == b.Y and a.Z == b.Z
-	end
-
-	local methods = {}
-	function methods:Dot(other: any): number
-		return self.X * other.X + self.Y * other.Y + self.Z * other.Z
-	end
-	function methods:Cross(other: any)
-		return new(
-			self.Y * other.Z - self.Z * other.Y,
-			self.Z * other.X - self.X * other.Z,
-			self.X * other.Y - self.Y * other.X
-		)
-	end
-	function methods:Angle(other: any): number
-		local denom = self.Magnitude * other.Magnitude
-		if denom == 0 then
-			return 0
-		end
-		return math.acos(math.clamp(self:Dot(other) / denom, -1, 1))
-	end
-
-	function mt.__index(tbl: any, key: string): any
-		if key == "Magnitude" then
-			return math.sqrt(tbl.X * tbl.X + tbl.Y * tbl.Y + tbl.Z * tbl.Z)
-		elseif key == "Unit" then
-			local mag = tbl.Magnitude
-			return new(tbl.X / mag, tbl.Y / mag, tbl.Z / mag)
-		end
-		return methods[key]
-	end
-
-	Vector3Stub.new = new
-	Vector3Stub.zero = new(0, 0, 0)
-	Vector3Stub.one = new(1, 1, 1)
-	Vector3Stub.yAxis = new(0, 1, 0)
-	return Vector3Stub
-end
 
 local function makeCFrameStub(Vector3Stub: any)
 	return {
@@ -81,23 +19,15 @@ local function makeCFrameStub(Vector3Stub: any)
 	}
 end
 
-local function makeNode(children: { [string]: any }?)
-	local node = { _children = children or {} }
-	function node:WaitForChild(name: string)
-		return self._children[name]
-	end
-	return node
-end
-
 local function loadMath(pingByCharacter: { [any]: number }?)
-	local Vector3Stub = makeVector3Stub()
+	local Vector3Stub = Harness.makeVector3Stub()
 	local CFrameStub = makeCFrameStub(Vector3Stub)
 	local EnumStub = { KeyCode = { LeftControl = "LeftControl" } }
 	local MovementConfig = Harness.loadModule(MOVEMENT_CONFIG_PATH, { Enum = EnumStub })
 	local State = Harness.loadModule(STATE_PATH, { Vector3 = Vector3Stub })
 
 	local players = {
-		GetPlayerFromCharacter = function(_, character: any)
+		GetPlayerFromCharacter = function(_, character: any): any
 			local ping = pingByCharacter and pingByCharacter[character]
 			if ping == nil then
 				return nil
@@ -109,15 +39,15 @@ local function loadMath(pingByCharacter: { [any]: number }?)
 			}
 		end,
 	}
-	local replicatedStorage = makeNode({
-		Core = makeNode({
-			Configs = makeNode({
+	local replicatedStorage = Harness.makeNode({
+		Core = Harness.makeNode({
+			Configs = Harness.makeNode({
 				MovementConfig = MovementConfig,
 			}),
 		}),
 	})
 	local scriptStub = {
-		Parent = makeNode({ State = State }),
+		Parent = Harness.makeNode({ State = State }),
 	}
 
 	local Math = Harness.loadModule(MATH_PATH, {
@@ -125,7 +55,7 @@ local function loadMath(pingByCharacter: { [any]: number }?)
 			return target
 		end,
 		game = {
-			GetService = function(_, name: string)
+			GetService = function(_, name: string): any
 				if name == "Players" then
 					return players
 				elseif name == "ReplicatedStorage" then

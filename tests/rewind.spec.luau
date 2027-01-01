@@ -1,32 +1,13 @@
+--!strict
 local Harness = require("./harness")
 
 local COMBAT_CONFIG_PATH = "src/ReplicatedStorage/Core/Configs/CombatConfig.luau"
 local REWIND_PATH = "src/ReplicatedStorage/Core/Shared/Rewind.luau"
 
-local function makeVec3(x: number, y: number, z: number)
-	local mt = {}
-	function mt.__sub(a: any, b: any)
-		return makeVec3(a.X - b.X, a.Y - b.Y, a.Z - b.Z)
-	end
-	function mt.__index(tbl: any, key: string): any
-		if key == "Magnitude" then
-			return math.sqrt(tbl.X * tbl.X + tbl.Y * tbl.Y + tbl.Z * tbl.Z)
-		end
-		return rawget(tbl, key)
-	end
-	return setmetatable({ X = x, Y = y, Z = z }, mt)
-end
+local Vector3Stub = Harness.makeVector3Stub()
 
 local function makeCFrame(x: number, y: number, z: number)
-	return { Position = makeVec3(x, y, z) }
-end
-
-local function makeNode(children: { [string]: any }?)
-	local node = { _children = children or {} }
-	function node:WaitForChild(name: string)
-		return self._children[name]
-	end
-	return node
+	return { Position = Vector3Stub.new(x, y, z) }
 end
 
 local function loadRewind(isServer: boolean)
@@ -48,9 +29,9 @@ local function loadRewind(isServer: boolean)
 				end,
 			},
 		},
-		ReplicatedStorage = makeNode({
-			Core = makeNode({
-				Configs = makeNode({
+		ReplicatedStorage = Harness.makeNode({
+			Core = Harness.makeNode({
+				Configs = Harness.makeNode({
 					CombatConfig = CombatConfig,
 				}),
 			}),

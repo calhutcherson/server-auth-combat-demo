@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hitbox = require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shared"):WaitForChild("Hitbox"))
 local Rewind = require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shared"):WaitForChild("Rewind"))
+local Types = require(script.Parent:WaitForChild("Types"))
 
 export type TouchConfig = {
 	KillerTag: string,
@@ -20,19 +21,19 @@ export type TouchStepParams = {
 	IsServer: boolean,
 	Player: Player,
 	Root: BasePart,
-	Move: any?,
+	Move: Types.Move?,
 	Touches: boolean,
 	Now: number,
 	BodyGroup: string,
 	Config: TouchConfig,
-	Get: (name: string, default: any?) -> any,
-	Keep: (root: BasePart, name: string, value: any) -> (),
+	Get: Types.GetFn,
+	Keep: Types.KeepFn,
 	Throw: (root: BasePart, velocity: Vector3, duration: number) -> (),
 	Launch: (root: BasePart, speed: number) -> (),
 	SetTouched: (root: BasePart, target: Model) -> (),
 	Begin: (name: string, direction: Vector3) -> (),
-	Finish: (phase: any) -> (),
-	Report: (phase: any) -> (),
+	Finish: (phase: Types.Phase) -> (),
+	Report: (phase: Types.Phase) -> (),
 }
 
 local Touch = {}
@@ -136,7 +137,7 @@ end
 -- Client PostSimulation: updates virtual Touch input for active Bounce/Grab/Strike moves.
 -- Skips mispredict replay steps where local player is rewound while remote characters remain at current positions.
 function Touch.updateTouch(
-	currentMoveOf: (root: BasePart) -> any,
+	currentMoveOf: (root: BasePart) -> Types.Move?,
 	bodyGroupOf: (root: BasePart) -> string,
 	cfg: TouchConfig
 )
@@ -149,8 +150,8 @@ function Touch.updateTouch(
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local inputs = player:FindFirstChild(cfg.InputContext)
-	local touch = inputs and inputs:FindFirstChild(cfg.TouchInput) :: any
-	if not touch then
+	local touch = inputs and inputs:FindFirstChild(cfg.TouchInput)
+	if not touch or not touch:IsA("InputAction") then
 		return
 	end
 	local move = if root then currentMoveOf(root) else nil
@@ -164,7 +165,8 @@ function Touch.updateTouch(
 		touching = Touch.findTouched(root, tag, move.Strikes.ContactRange, bodyGroupOf(root)) ~= nil
 	end
 	if touch:GetState() ~= touching then
-		touch:Fire(touching)
+		-- globalTypes marks InputAction:Fire deprecated, though Server Authority requires it for virtual inputs.
+		(touch :: any):Fire(touching)
 	end
 end
 

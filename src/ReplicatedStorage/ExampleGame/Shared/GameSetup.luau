@@ -17,7 +17,7 @@ require(Shared:WaitForChild("AnimationSlots"))
 for _, module in ReplicatedStorage.ExampleGame.Configs.Characters:GetChildren() do
 	MoveSim.Register(module.Name, (require :: any)(module))
 end
-MoveSim.AddSurroundings(MapSurroundings :: any)
+MoveSim.AddSurroundings(MapSurroundings)
 MoveSim.Lock()
 
 return true

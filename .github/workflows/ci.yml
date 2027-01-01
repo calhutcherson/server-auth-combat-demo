@@ -17,6 +17,9 @@ jobs:
       LUAU_LSP_VERSION: 1.71.0
       LUNE_VERSION: v0.11.2
       ACTIONLINT_VERSION: v1.7.12
+      # Upstream luau-lsp.pages.dev has no pinned/tagged snapshots; upstream updates
+      # intentionally trigger a mismatch here so typedef changes get deliberate review.
+      GLOBAL_TYPES_SHA256: 246c01ae99386488b96ab6ca6c7232b9971fdf6030f0613e354709583d4b13ea
 
     steps:
       - name: Checkout
@@ -54,6 +57,11 @@ jobs:
 
           curl -fsSL -o /tmp/globalTypes.None.d.luau "https://luau-lsp.pages.dev/type-definitions/globalTypes.None.d.luau"
 
+      - name: Verify globalTypes.None.d.luau SHA-256
+        run: |
+          set -euo pipefail
+          echo "${GLOBAL_TYPES_SHA256}  /tmp/globalTypes.None.d.luau" | sha256sum -c -
+
       - name: Lint workflows (actionlint)
         run: actionlint
 
@@ -65,11 +73,141 @@ jobs:
 
       - name: Type-check (luau-lsp)
         run: |
+          set -euo pipefail
           rojo sourcemap default.project.json -o /tmp/sourcemap.json
           luau-lsp analyze \
             --sourcemap=/tmp/sourcemap.json \
             --defs=/tmp/globalTypes.None.d.luau \
             src
+
+      - name: Check Core/ boundary (luau-lsp require-graph)
+        run: |
+          set -euo pipefail
+          luau-lsp require-graph \
+            --sourcemap=/tmp/sourcemap.json \
+            --output-format=json \
+            src > /tmp/require-graph.json
+          python3 - <<'PY'
+          import json
+          import re
+          import sys
+
+          with open("/tmp/require-graph.json", encoding="utf-8") as fh:
+              graph = json.load(fh)
+
+          edges = graph.get("edges")
+          if not isinstance(edges, list) or not edges:
+              print("ERROR: require-graph returned no edges", file=sys.stderr)
+              sys.exit(1)
+
+          core_re = re.compile(r"(?:^|/)src/[^/]+/Core/")
+          example_re = re.compile(r"(?:^|/)ExampleGame/")
+          violations = []
+          for src, dst in edges:
+              src_norm = src.replace("\\", "/")
+              dst_norm = dst.replace("\\", "/")
+              if core_re.search(src_norm) and example_re.search(dst_norm):
+                  violations.append((src_norm, dst_norm))
+
+          if violations:
+              print("ERROR: Core/ modules must not require ExampleGame/ modules:", file=sys.stderr)
+              for src, dst in violations:
+                  print(f"  {src} -> {dst}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Core/ boundary check passed ({len(edges)} edges inspected).")
+          PY
+
+      - name: Check MoveSim determinism (no os.clock)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          root = pathlib.Path("src/ReplicatedStorage/Core/Shared/MoveSim")
+
+          def long_bracket_len(text: str, pos: int) -> int:
+              if text[pos] != "[":
+                  return -1
+              j = pos + 1
+              while j < len(text) and text[j] == "=":
+                  j += 1
+              if j < len(text) and text[j] == "[":
+                  return j - pos - 1
+              return -1
+
+          def strip_comments(text: str) -> str:
+              out = []
+              i = 0
+              n = len(text)
+              while i < n:
+                  ch = text[i]
+                  if ch in ('"', "'"):
+                      quote = ch
+                      out.append(ch)
+                      i += 1
+                      while i < n:
+                          c = text[i]
+                          out.append(c)
+                          if c == "\\" and i + 1 < n:
+                              out.append(text[i + 1])
+                              i += 2
+                              continue
+                          i += 1
+                          if c == quote:
+                              break
+                      continue
+                  if ch == "[":
+                      eqs = long_bracket_len(text, i)
+                      if eqs >= 0:
+                          closer = "]" + ("=" * eqs) + "]"
+                          end = text.find(closer, i + eqs + 2)
+                          stop = n if end == -1 else end + len(closer)
+                          out.append(text[i:stop])
+                          i = stop
+                          continue
+                  if ch == "-" and i + 1 < n and text[i + 1] == "-":
+                      if i + 2 < n and text[i + 2] == "[":
+                          eqs = long_bracket_len(text, i + 2)
+                          if eqs >= 0:
+                              closer = "]" + ("=" * eqs) + "]"
+                              end = text.find(closer, i + eqs + 4)
+                              stop = n if end == -1 else end + len(closer)
+                              out.append("".join("\n" if c == "\n" else " " for c in text[i:stop]))
+                              i = stop
+                              continue
+                      end = text.find("\n", i + 2)
+                      stop = n if end == -1 else end
+                      out.append(" " * (stop - i))
+                      i = stop
+                      continue
+                  out.append(ch)
+                  i += 1
+              return "".join(out)
+
+          pattern = re.compile(r"\bos\.clock\s*\(")
+          violations = []
+          files = sorted(p for p in root.rglob("*") if p.suffix in {".luau", ".lua"})
+          if not files:
+              print(f"ERROR: no Luau files found under {root}", file=sys.stderr)
+              sys.exit(1)
+
+          for path in files:
+              cleaned = strip_comments(path.read_text(encoding="utf-8"))
+              for lineno, line in enumerate(cleaned.splitlines(), start=1):
+                  if pattern.search(line):
+                      violations.append(f"{path.as_posix()}:{lineno}: os.clock( is forbidden in MoveSim")
+
+          if violations:
+              print("ERROR: MoveSim must use time() instead of os.clock():", file=sys.stderr)
+              for msg in violations:
+                  print(f"  {msg}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"MoveSim determinism check passed ({len(files)} files scanned).")
+          PY
 
       - name: Run unit tests (lune)
         run: lune run tests/run.luau

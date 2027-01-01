@@ -1,3 +1,4 @@
+--!strict
 local Harness = require("./harness")
 
 local TRACKER_PATH = "src/ServerScriptService/Core/Tracker.luau"
@@ -43,7 +44,7 @@ local function makeConnection()
 		Connected = true,
 		disconnectCount = 0,
 	}
-	function conn:Disconnect()
+	function conn.Disconnect(self: any)
 		self.Connected = false
 		self.disconnectCount += 1
 	end
@@ -52,7 +53,7 @@ end
 
 local function makeInstance()
 	local listener: (() -> ())? = nil
-	local listenerConn = nil
+	local listenerConn: any = nil
 	local inst = {
 		destroyCount = 0,
 		onceCount = 0,
@@ -75,7 +76,7 @@ local function makeInstance()
 			fn()
 		end
 	end
-	function inst:Destroy()
+	function inst.Destroy(self: any)
 		self.destroyCount += 1
 	end
 	return inst, function()

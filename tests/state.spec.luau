@@ -1,25 +1,7 @@
+--!strict
 local Harness = require("./harness")
 
 local STATE_PATH = "src/ReplicatedStorage/Core/Shared/MoveSim/State.luau"
-
-local function makeVector3Stub()
-	local Vector3Stub = {}
-	local mt = {}
-	function mt.__mul(a: any, b: any)
-		if type(a) == "number" then
-			return Vector3Stub.new(a * b.X, a * b.Y, a * b.Z)
-		end
-		return Vector3Stub.new(a.X * b, a.Y * b, a.Z * b)
-	end
-	function mt.__eq(a: any, b: any)
-		return a.X == b.X and a.Y == b.Y and a.Z == b.Z
-	end
-	function Vector3Stub.new(x: number, y: number, z: number)
-		return setmetatable({ X = x, Y = y, Z = z }, mt)
-	end
-	Vector3Stub.one = Vector3Stub.new(1, 1, 1)
-	return Vector3Stub
-end
 
 local function makeInstanceCtor()
 	local function makeNode(className: string)
@@ -57,14 +39,14 @@ local function makeInstanceCtor()
 		function node:GetAttribute(name: string): any
 			return attributes[name]
 		end
-		function node:SetAttribute(name: string, value: any)
+		function node.SetAttribute(self: any, name: string, value: any)
 			self.setAttributeCalls += 1
 			attributes[name] = value
 		end
 		function node:FindFirstChild(name: string): any
 			return children[name]
 		end
-		return setmetatable(node, mt)
+		return setmetatable(node, mt) :: any
 	end
 
 	return {
@@ -73,7 +55,7 @@ local function makeInstanceCtor()
 end
 
 local function loadState()
-	local Vector3Stub = makeVector3Stub()
+	local Vector3Stub = Harness.makeVector3Stub()
 	local InstanceStub, makeNode = makeInstanceCtor()
 	local State = Harness.loadModule(STATE_PATH, {
 		Vector3 = Vector3Stub,

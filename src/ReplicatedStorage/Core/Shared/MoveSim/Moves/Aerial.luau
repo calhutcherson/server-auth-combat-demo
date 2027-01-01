@@ -7,6 +7,7 @@ local MovementConfig =
 	require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Configs"):WaitForChild("MovementConfig"))
 local Hitbox = require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shared"):WaitForChild("Hitbox"))
 local State = require(script.Parent.Parent:WaitForChild("State"))
+local Types = require(script.Parent.Parent:WaitForChild("Types"))
 
 local Predicted = MovementConfig.Predicted
 local Drift = MovementConfig.Drift
@@ -66,11 +67,11 @@ function Aerial.hasLanded(
 	character: Model,
 	humanoid: Humanoid,
 	root: BasePart,
-	dive: any,
+	dive: Types.Dive,
 	elapsed: number,
 	grounded: boolean,
 	deltaTime: number,
-	get: (name: string, default: any?) -> any
+	get: Types.GetFn
 ): boolean
 	local falling = (get("DiveVelocity") :: Vector3).Y - dive.Gravity * elapsed
 	if grounded or falling > 0 then
@@ -86,9 +87,9 @@ function Aerial.holdsOn(
 	character: Model,
 	humanoid: Humanoid,
 	root: BasePart,
-	holds: any,
+	holds: Types.Holds,
 	elapsed: number,
-	get: (name: string, default: any?) -> any
+	get: Types.GetFn
 ): boolean
 	local away = get("MoveDirection") :: Vector3
 	if away.Magnitude == 0 or not Hitbox.CastWall(character, root, -away, holds.Range, holds.Radius, true) then
@@ -112,12 +113,12 @@ end
 function Aerial.stepClings(
 	character: Model,
 	root: BasePart,
-	move: any?,
+	move: Types.Move?,
 	grounded: boolean,
 	heading: Vector3,
 	now: number,
-	get: (name: string, default: any?) -> any,
-	keep: (root: BasePart, name: string, value: any) -> (),
+	get: Types.GetFn,
+	keep: Types.KeepFn,
 	begin: (name: string, direction: Vector3) -> ()
 )
 	local clings = if move and not grounded and heading.Magnitude > 0 then move.Clings else nil
@@ -150,13 +151,13 @@ end
 -- Updates quantized flight fuel drain and grounded recharge.
 function Aerial.stepFlight(
 	root: BasePart,
-	flight: any?,
-	tank: any?,
+	flight: Types.Flight?,
+	tank: Types.Flight?,
 	rechargeSteps: number,
 	climbing: boolean,
 	deltaTime: number,
-	get: (name: string, default: any?) -> any,
-	keep: (root: BasePart, name: string, value: any) -> ()
+	get: Types.GetFn,
+	keep: Types.KeepFn
 )
 	if flight then
 		local drain = flight.BaseDrainRate * (if climbing then flight.ClimbDrainMultiplier else 1)
@@ -165,8 +166,14 @@ function Aerial.stepFlight(
 			"FuelUsed",
 			State.rounded(math.min(get("FuelUsed", 0) + drain * deltaTime, flight.MaxFuel), FUEL_UNIT)
 		)
-	elseif get("FuelUsed", 0) > 0 and rechargeSteps > 0 and get("GroundedSteps", 0) >= rechargeSteps then
-		local refill = tank.RechargeRate :: number * deltaTime
+	elseif
+		tank
+		and tank.RechargeRate
+		and get("FuelUsed", 0) > 0
+		and rechargeSteps > 0
+		and get("GroundedSteps", 0) >= rechargeSteps
+	then
+		local refill = tank.RechargeRate * deltaTime
 		keep(root, "FuelUsed", State.rounded(math.max(get("FuelUsed", 0) - refill, 0), FUEL_UNIT))
 	end
 end

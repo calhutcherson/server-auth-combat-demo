@@ -451,6 +451,6 @@ RoundState.OnRoundEnd(function()
 	end
 end)
 
-Health.Use(SurvivorHealth :: any)
+Health.Use(SurvivorHealth)
 
 return SurvivorHealth

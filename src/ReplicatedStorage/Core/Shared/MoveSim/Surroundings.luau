@@ -13,9 +13,9 @@ export type Surroundings = { -- accumulated environment modifiers; multiple prov
 }
 export type Provider = {
 	-- CharacterBody modifier names replaced by this provider (applied by server for NPCs, skipped for players to avoid doubling).
-	Sources: { string }?,
-	Start: (() -> ())?, -- optional one-time initialization before the first Read
-	Read: (found: Surroundings, character: Model, hitbox: CFrame, size: Vector3) -> (),
+	read Sources: { string }?,
+	read Start: (() -> ())?, -- optional one-time initialization before the first Read
+	read Read: (found: Surroundings, character: Model, hitbox: CFrame, size: Vector3) -> (),
 }
 
 local providers: { Provider } = {}
