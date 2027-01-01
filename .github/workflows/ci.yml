@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    name: Static checks & Rojo build
+    runs-on: ubuntu-latest
+
+    env:
+      STYLUA_VERSION: v2.7.0
+      SELENE_VERSION: "0.33.0"
+      ROJO_VERSION: 7.8.0
+      LUAU_LSP_VERSION: 1.71.0
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          curl -fsSL -o /tmp/stylua.zip "https://github.com/JohnnyMorganz/StyLua/releases/download/${STYLUA_VERSION}/stylua-linux-x86_64.zip"
+          unzip -oq /tmp/stylua.zip -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/stylua"
+
+          curl -fsSL -o /tmp/selene.zip "https://github.com/Kampfkarren/selene/releases/download/${SELENE_VERSION}/selene-${SELENE_VERSION}-linux.zip"
+          unzip -oq /tmp/selene.zip -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/selene"
+
+          curl -fsSL -o /tmp/rojo.zip "https://github.com/rojo-rbx/rojo/releases/download/v${ROJO_VERSION}/rojo-${ROJO_VERSION}-linux-x86_64.zip"
+          unzip -oq /tmp/rojo.zip -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/rojo"
+
+          curl -fsSL -o /tmp/luau-lsp.zip "https://github.com/JohnnyMorganz/luau-lsp/releases/download/${LUAU_LSP_VERSION}/luau-lsp-linux-x86_64.zip"
+          unzip -oq /tmp/luau-lsp.zip -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/luau-lsp"
+
+          curl -fsSL -o /tmp/globalTypes.None.d.luau "https://luau-lsp.pages.dev/type-definitions/globalTypes.None.d.luau"
+
+      - name: Check formatting (stylua)
+        run: stylua --check src
+
+      - name: Lint (selene)
+        run: selene src
+
+      - name: Type-check (luau-lsp)
+        run: |
+          rojo sourcemap default.project.json -o /tmp/sourcemap.json
+          luau-lsp analyze \
+            --sourcemap=/tmp/sourcemap.json \
+            --defs=/tmp/globalTypes.None.d.luau \
+            src
+
+      - name: Build (rojo)
+        run: rojo build default.project.json -o /tmp/build.rbxl
