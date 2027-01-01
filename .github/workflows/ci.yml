@@ -15,6 +15,7 @@ jobs:
       SELENE_VERSION: "0.33.0"
       ROJO_VERSION: 7.8.0
       LUAU_LSP_VERSION: 1.71.0
+      LUNE_VERSION: v0.11.2
 
     steps:
       - name: Checkout
@@ -42,13 +43,17 @@ jobs:
           unzip -oq /tmp/luau-lsp.zip -d "$HOME/.local/bin"
           chmod +x "$HOME/.local/bin/luau-lsp"
 
+          curl -fsSL -o /tmp/lune.zip "https://github.com/lune-org/lune/releases/download/${LUNE_VERSION}/lune-${LUNE_VERSION#v}-linux-x86_64.zip"
+          unzip -oq /tmp/lune.zip -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/lune"
+
           curl -fsSL -o /tmp/globalTypes.None.d.luau "https://luau-lsp.pages.dev/type-definitions/globalTypes.None.d.luau"
 
       - name: Check formatting (stylua)
-        run: stylua --check src
+        run: stylua --check src tests
 
       - name: Lint (selene)
-        run: selene src
+        run: selene src tests
 
       - name: Type-check (luau-lsp)
         run: |
@@ -57,6 +62,9 @@ jobs:
             --sourcemap=/tmp/sourcemap.json \
             --defs=/tmp/globalTypes.None.d.luau \
             src
+
+      - name: Run unit tests (lune)
+        run: lune run tests/run.luau
 
       - name: Build (rojo)
         run: rojo build default.project.json -o /tmp/build.rbxl
