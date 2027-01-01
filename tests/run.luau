@@ -5,6 +5,10 @@ local suites = {
 	require("./lifecycle.spec"),
 	require("./state.spec"),
 	require("./surroundings.spec"),
+	require("./rewind.spec"),
+	require("./math.spec"),
+	require("./combat_buffs.spec"),
+	require("./health.spec"),
 }
 
 local passed = 0
