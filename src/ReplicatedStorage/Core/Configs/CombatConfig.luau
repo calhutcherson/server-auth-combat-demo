@@ -37,9 +37,14 @@ local CombatConfig = {
 	Multipliers = {
 		StunDuration = "StunDurationMultiplier", -- scales stun duration applied to a Killer
 		Healing = "HealingMultiplier", -- scales healing given or received
-		DamageTaken = "DamageTakenMultiplier",
+		DamageTaken = "DamageTakenMultiplier", -- reduction only (<= 1); lowest active wins
+		DamageVulnerability = "DamageVulnerabilityMultiplier", -- amplification only (>= 1); highest active wins
 	},
 	LowestCounts = { DamageTaken = true }, -- uses the lowest active multiplier instead of the highest
+	MultiplierBounds = {
+		DamageTaken = { Max = 1 },
+		DamageVulnerability = { Min = 1 },
+	},
 	DrainLeaves = 1, -- minimum HP preserved by ability health costs
 
 	Attributes = { -- on the character, read-only for clients
