@@ -69,7 +69,7 @@ function BloomingVine.Use(session: Session, slot: number)
 				})
 				if res.Applied then
 					hitAny = true
-					Status.Shackled(survivor, Config.ShackledDuration, Config.ShackledSpeedScale, session.Tracker)
+					Status.Shackled(survivor, Config.ShackledDuration, Config.ShackledSpeedScale)
 					local pull = (origin - survivor.Root.Position) * FLAT
 					if pull.Magnitude > 0.5 then
 						survivor:Throw(
