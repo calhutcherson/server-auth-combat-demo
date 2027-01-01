@@ -1,3 +1,4 @@
+--!strict
 local Harness = require("./harness")
 
 local LIFECYCLE_PATH = "src/ReplicatedStorage/Core/Shared/Lifecycle.luau"

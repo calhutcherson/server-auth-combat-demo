@@ -1,3 +1,4 @@
+--!strict
 local Harness = require("./harness")
 
 local COMBAT_CONFIG_PATH = "src/ReplicatedStorage/Core/Configs/CombatConfig.luau"
@@ -6,30 +7,6 @@ local LIFECYCLE_PATH = "src/ReplicatedStorage/Core/Shared/Lifecycle.luau"
 local COMBAT_BUFFS_PATH = "src/ServerScriptService/Core/CombatBuffs.luau"
 local HEALTH_PATH = "src/ServerScriptService/Core/Health.luau"
 local HIT_RESOLVER_PATH = "src/ServerScriptService/Core/HitResolver.luau"
-
-local function makeSignal()
-	local listeners: { { fn: (...any) -> (), connected: boolean } } = {}
-	local signal = {}
-	function signal:Connect(fn: (...any) -> ())
-		local entry = { fn = fn, connected = true }
-		table.insert(listeners, entry)
-		return {
-			Connected = true,
-			Disconnect = function(conn)
-				conn.Connected = false
-				entry.connected = false
-			end,
-		}
-	end
-	function signal:Fire(...: any)
-		for _, entry in table.clone(listeners) do
-			if entry.connected then
-				entry.fn(...)
-			end
-		end
-	end
-	return signal
-end
 
 local function makeCharacter(name: string)
 	local attrs: { [string]: any } = {}
@@ -81,7 +58,7 @@ local function loadHitResolver()
 	local interrupted: { any } = {}
 	local gates: { (player: any, character: any) -> string? } = {}
 	local bodies: { [any]: any } = {}
-	local postSimulation = makeSignal()
+	local postSimulation = Harness.makeSignal()
 
 	local osStub = setmetatable({
 		clock = function()
@@ -123,7 +100,7 @@ local function loadHitResolver()
 		},
 	}
 	local baseGame = {
-		GetService = function(_, name: string)
+		GetService = function(_, name: string): any
 			if name == "ReplicatedStorage" then
 				return replicatedStorage
 			elseif name == "RunService" then
@@ -170,7 +147,7 @@ local function loadHitResolver()
 			table.insert(warnings, tostring(message))
 		end,
 		game = {
-			GetService = function(_, name: string)
+			GetService = function(_, name: string): any
 				if name == "ReplicatedStorage" then
 					return replicatedStorage
 				elseif name == "RunService" then

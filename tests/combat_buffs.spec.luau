@@ -1,3 +1,4 @@
+--!strict
 local Harness = require("./harness")
 
 local COMBAT_CONFIG_PATH = "src/ReplicatedStorage/Core/Configs/CombatConfig.luau"

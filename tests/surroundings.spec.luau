@@ -1,3 +1,4 @@
+--!strict
 local Harness = require("./harness")
 
 local SURROUNDINGS_PATH = "src/ReplicatedStorage/Core/Shared/MoveSim/Surroundings.luau"

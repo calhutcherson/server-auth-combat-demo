@@ -1,3 +1,4 @@
+--!strict
 local Harness = require("./harness")
 
 local KIT_CONFIG_PATH = "src/ReplicatedStorage/Core/Configs/KitConfig.luau"
@@ -5,43 +6,11 @@ local LIFECYCLE_PATH = "src/ReplicatedStorage/Core/Shared/Lifecycle.luau"
 local TRACKER_PATH = "src/ServerScriptService/Core/Tracker.luau"
 local KIT_SESSIONS_PATH = "src/ServerScriptService/Core/KitSessions.luau"
 
-local function makeSignal()
-	local listeners: { { fn: (...any) -> (), connected: boolean } } = {}
-	local signal = {}
-	function signal:Connect(fn: (...any) -> ())
-		local entry = { fn = fn, connected = true }
-		table.insert(listeners, entry)
-		return {
-			Connected = true,
-			Disconnect = function(conn)
-				conn.Connected = false
-				entry.connected = false
-			end,
-		}
-	end
-	function signal:Once(fn: (...any) -> ())
-		local conn: any
-		conn = self:Connect(function(...: any)
-			conn:Disconnect()
-			fn(...)
-		end)
-		return conn
-	end
-	function signal:Fire(...: any)
-		for _, entry in table.clone(listeners) do
-			if entry.connected then
-				entry.fn(...)
-			end
-		end
-	end
-	return signal
-end
-
 local function makeCharacter()
 	local attrs: { [string]: any } = {}
 	local humanoid = {
 		Health = 100,
-		Died = makeSignal(),
+		Died = Harness.makeSignal(),
 	}
 	return {
 		attrs = attrs,
@@ -67,8 +36,8 @@ local function makePlayer(playersService: any)
 	return {
 		Parent = playersService,
 		Character = character,
-		CharacterAdded = makeSignal(),
-		CharacterRemoving = makeSignal(),
+		CharacterAdded = Harness.makeSignal(),
+		CharacterRemoving = Harness.makeSignal(),
 		attrs = attrs,
 		SetAttribute = function(_, key: string, value: any)
 			attrs[key] = value
@@ -98,7 +67,7 @@ end
 local function loadKitSessions()
 	local now = 100
 	local serverNow = 1000
-	local playerRemoving = makeSignal()
+	local playerRemoving = Harness.makeSignal()
 	local playersService: any = {
 		PlayerRemoving = playerRemoving,
 		GetPlayerFromCharacter = function()
