@@ -111,13 +111,22 @@ function BasicAttack.Request(player: Player, isHeld: boolean?): boolean
 		end
 		local target = findTarget(player, root, attack.HitboxSize, attack.HitboxForwardOffset)
 		if target then
-			HitResolver.Damage({
+			local result = HitResolver.Damage({
 				Target = target,
 				Amount = if isHeld and attack.HeldDamage then attack.HeldDamage else attack.Damage,
 				Tags = { "Melee" },
 				Source = character,
 				Ability = "BasicAttack",
 			})
+			local targetBody = if result.Applied then CharacterBody.Get(target) else nil
+			local kb = attack.Knockback
+			if targetBody and kb then
+				local flat = Vector3.new(1, 0, 1)
+				local away = (targetBody.Root.Position - root.Position) * flat
+				local dir = if away.Magnitude >= 1e-6 then away.Unit else (root.CFrame.LookVector * flat)
+				local dirUnit = if dir.Magnitude >= 1e-6 then dir.Unit else -Vector3.zAxis
+				targetBody:Throw(dirUnit * kb.Speed + Vector3.yAxis * (kb.UpSpeed or 0), kb.Duration)
+			end
 		end
 	end
 	if attack.StartupTime and attack.StartupTime > 0 then
