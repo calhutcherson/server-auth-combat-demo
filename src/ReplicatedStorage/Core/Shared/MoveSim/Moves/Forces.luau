@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local MovementConfig =
 	require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Configs"):WaitForChild("MovementConfig"))
+local Types = require(script.Parent.Parent:WaitForChild("Types"))
 
 local Orbit = MovementConfig.Orbit
 local Pull = MovementConfig.Pull
@@ -17,9 +18,9 @@ function Forces.computePull(
 	root: BasePart,
 	now: number,
 	deltaTime: number,
-	get: (name: string, default: any?) -> any,
-	keep: (root: BasePart, name: string, value: any) -> (),
-	rule: (name: string) -> any
+	get: Types.GetFn,
+	keep: Types.KeepFn,
+	rule: Types.RuleFn
 ): Vector3?
 	local pull: Vector3? = nil
 	if now >= get("PullStartsAt", 0) and now < get("PullEndsAt", 0) then
@@ -51,7 +52,7 @@ end
 -- Computes smoothed vertical speed while flying.
 function Forces.computeFlightVertical(
 	root: BasePart,
-	flight: any,
+	flight: Types.Flight,
 	climbing: boolean,
 	isDiving: boolean,
 	deltaTime: number

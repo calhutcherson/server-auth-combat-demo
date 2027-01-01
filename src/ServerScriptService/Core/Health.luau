@@ -20,13 +20,13 @@ export type Overheal = {
 export type ChangedCallback = (character: Model, state: any, previous: any, reason: string) -> ()
 export type Provider = {
 	-- "Alive" if targetable by damage/heal/stun, another string if incapacitated/dead, or nil if healthless.
-	StateOf: (character: Model) -> string?,
-	HealthOf: (character: Model) -> (number, number), -- returns (current, max); (0, 0) if untracked
-	IsInvulnerable: (character: Model) -> boolean,
-	ApplyDamage: (character: Model, amount: number) -> number, -- returns actual damage dealt
-	Heal: (character: Model, amount: number) -> number, -- returns actual HP healed
-	Overheal: ((character: Model, overheal: Overheal) -> (() -> ())?)?, -- returns a cancel callback, or nil if unsupported
-	OnStateChanged: (callback: ChangedCallback) -> (),
+	read StateOf: (character: Model) -> string?,
+	read HealthOf: (character: Model) -> (number, number), -- returns (current, max); (0, 0) if untracked
+	read IsInvulnerable: (character: Model) -> boolean,
+	read ApplyDamage: (character: Model, amount: number) -> number, -- returns actual damage dealt
+	read Heal: (character: Model, amount: number) -> number, -- returns actual HP healed
+	read Overheal: ((character: Model, overheal: Overheal) -> (() -> ())?)?, -- returns a cancel callback, or nil if unsupported
+	read OnStateChanged: (callback: ChangedCallback) -> (),
 }
 
 type Record = { state: string, health: number, maxHealth: number }

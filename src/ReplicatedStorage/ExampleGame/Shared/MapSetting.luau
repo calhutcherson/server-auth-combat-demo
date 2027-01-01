@@ -15,12 +15,13 @@ local function isUsable(value: any, default: any): boolean
 end
 
 -- Returns (resolvedValue, invalidRawValueOrNil).
-function MapSetting.Read(prop: Instance, defaults: any, name: string): (any, any)
-	local value = prop:GetAttribute(name)
+function MapSetting.Read<T>(prop: Instance, defaults: T, name: keyof<T>): (any, any)
+	local defaultValue = (defaults :: { [string]: any })[name :: string]
+	local value = prop:GetAttribute(name :: string)
 	if value == nil then
-		return defaults[name], nil
-	elseif not isUsable(value, defaults[name]) then
-		return defaults[name], value
+		return defaultValue, nil
+	elseif not isUsable(value, defaultValue) then
+		return defaultValue, value
 	end
 	return value, nil
 end

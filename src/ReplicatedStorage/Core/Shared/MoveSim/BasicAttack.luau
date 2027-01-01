@@ -5,13 +5,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AnimationPlayer =
 	require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shared"):WaitForChild("AnimationPlayer"))
+local Types = require(script.Parent:WaitForChild("Types"))
 
 local ATTACK = "BasicAttack"
 
 local BasicAttack = {}
 BasicAttack.INPUT = ATTACK
 
-export type Event = { Player: Player, Input: string, Pressed: boolean, Held: boolean? }
+export type Event = Types.Event
 
 local function swing(
 	player: Player,
@@ -20,9 +21,9 @@ local function swing(
 	now: number,
 	isHeldSwing: boolean,
 	isServer: boolean,
-	get: (name: string, default: any?) -> any,
-	keep: (root: BasePart, name: string, value: any) -> (),
-	rule: (name: string) -> any,
+	get: Types.GetFn,
+	keep: Types.KeepFn,
+	rule: Types.RuleFn,
 	events: { Event }
 )
 	keep(root, "SwungAt", now)
@@ -41,11 +42,11 @@ function BasicAttack.handlePress(
 	character: Model,
 	root: BasePart,
 	now: number,
-	move: any?,
+	move: Types.Move?,
 	isServer: boolean,
-	get: (name: string, default: any?) -> any,
-	keep: (root: BasePart, name: string, value: any) -> (),
-	rule: (name: string) -> any,
+	get: Types.GetFn,
+	keep: Types.KeepFn,
+	rule: Types.RuleFn,
 	events: { Event }
 ): boolean
 	if (rule("AttackCooldown") or 0) <= 0 then
@@ -69,12 +70,12 @@ function BasicAttack.stepWindup(
 	character: Model,
 	root: BasePart,
 	now: number,
-	move: any?,
+	move: Types.Move?,
 	isHeldAttack: boolean,
 	isServer: boolean,
-	get: (name: string, default: any?) -> any,
-	keep: (root: BasePart, name: string, value: any) -> (),
-	rule: (name: string) -> any,
+	get: Types.GetFn,
+	keep: Types.KeepFn,
+	rule: Types.RuleFn,
 	events: { Event }
 )
 	local windingAt: number = get("WindingAt", 0)

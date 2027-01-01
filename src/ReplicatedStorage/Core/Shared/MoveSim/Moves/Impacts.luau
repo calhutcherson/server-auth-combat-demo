@@ -7,6 +7,7 @@ local MovementConfig =
 	require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Configs"):WaitForChild("MovementConfig"))
 local Hitbox = require(ReplicatedStorage:WaitForChild("Core"):WaitForChild("Shared"):WaitForChild("Hitbox"))
 local State = require(script.Parent.Parent:WaitForChild("State"))
+local Types = require(script.Parent.Parent:WaitForChild("Types"))
 
 local Drift = MovementConfig.Drift
 local MARGIN = MovementConfig.StandingRoomMargin
@@ -56,10 +57,10 @@ function Impacts.stepStopsAtWall(
 	root: BasePart,
 	hitbox: CFrame,
 	size: Vector3,
-	move: any?,
+	move: Types.Move?,
 	from: Vector3,
-	get: (name: string, default: any?) -> any,
-	finish: (phase: any) -> ()
+	get: Types.GetFn,
+	finish: (phase: Types.Phase) -> ()
 )
 	if not move or not move.StopsAtWall then
 		return
@@ -76,13 +77,13 @@ function Impacts.stepCrashes(
 	root: BasePart,
 	hitbox: CFrame,
 	size: Vector3,
-	move: any?,
+	move: Types.Move?,
 	from: Vector3,
 	now: number,
 	deltaTime: number,
-	get: (name: string, default: any?) -> any,
-	keep: (root: BasePart, name: string, value: any) -> (),
-	finish: (phase: any) -> ()
+	get: Types.GetFn,
+	keep: Types.KeepFn,
+	finish: (phase: Types.Phase) -> ()
 )
 	if not move or not move.Crashes then
 		return
@@ -108,16 +109,16 @@ function Impacts.stepKicks(
 	root: BasePart,
 	hitbox: CFrame,
 	size: Vector3,
-	move: any?,
+	move: Types.Move?,
 	from: Vector3,
 	speed: number,
 	now: number,
 	deltaTime: number,
-	get: (name: string, default: any?) -> any,
-	keep: (root: BasePart, name: string, value: any) -> (),
+	get: Types.GetFn,
+	keep: Types.KeepFn,
 	throwFn: (root: BasePart, velocity: Vector3, duration: number) -> (),
 	launchFn: (root: BasePart, speed: number) -> (),
-	report: (phase: any) -> ()
+	report: (phase: Types.Phase) -> ()
 )
 	if not move or not move.Kicks or now < get("ThrowEndsAt", 0) or get("WallsUsed", 0) >= move.Kicks.Max then
 		return
@@ -164,15 +165,15 @@ function Impacts.stepRicochets(
 	root: BasePart,
 	hitbox: CFrame,
 	size: Vector3,
-	move: any?,
+	move: Types.Move?,
 	speed: number,
 	now: number,
 	deltaTime: number,
-	get: (name: string, default: any?) -> any,
-	keep: (root: BasePart, name: string, value: any) -> (),
-	rule: (name: string) -> any,
-	pickFn: (value: any, charge: number) -> number,
-	report: (phase: any) -> ()
+	get: Types.GetFn,
+	keep: Types.KeepFn,
+	rule: Types.RuleFn,
+	pickFn: (value: number | Types.Range, charge: number) -> number,
+	report: (phase: Types.Phase) -> ()
 )
 	if not move or not move.Ricochets then
 		return
