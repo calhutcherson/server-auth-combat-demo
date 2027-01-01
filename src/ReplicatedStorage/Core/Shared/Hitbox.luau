@@ -59,7 +59,7 @@ function Hitbox.IsClearAbove(character: Model, root: BasePart, top: number): boo
 		if model and model:FindFirstChildOfClass("Humanoid") then
 			table.insert(ignoredList, model)
 			continue
-		elseif hit.Normal.Y >= -0.25 then
+		elseif hit.Normal.Y >= -0.25 and hit.Instance ~= workspace.Terrain then
 			table.insert(ignoredList, hit.Instance)
 			continue
 		end
