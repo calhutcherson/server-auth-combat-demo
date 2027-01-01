@@ -11,11 +11,8 @@ local MARGIN = MovementConfig.StandingRoomMargin
 local Hitbox = {}
 
 -- Reused query params and filter lists (overwritten before every query so callers never share stale state).
-local overlapParams = OverlapParams.new()
-overlapParams.RespectCanCollide = true
 local rayParams = RaycastParams.new()
 rayParams.RespectCanCollide = true
-local singleFilter: { Instance } = {}
 local ignoredList: { Instance } = {}
 
 local function heightOf(character: Model, name: string): number
@@ -24,9 +21,11 @@ local function heightOf(character: Model, name: string): number
 end
 
 -- Computes Humanoid.HipHeight so the top of `root` sits `height` studs above the floor.
+-- Keeps a small positive minimum on R15 (which counts legs inside HipHeight) so Humanoid retains floor contact on slopes.
 function Hitbox.HipHeightFor(character: Model, root: BasePart, height: number): number
 	local legHeight = heightOf(character, "Left Leg") -- R6 only; R15 counts its legs in HipHeight
-	return math.max(height - root.Size.Y - legHeight, -legHeight)
+	local minHip = if legHeight > 0 then -legHeight else 0.25
+	return math.max(height - root.Size.Y - legHeight, minHip)
 end
 
 function Hitbox.Get(character: Model, humanoid: Humanoid, root: BasePart, isLow: boolean): (CFrame, Vector3)
@@ -36,14 +35,38 @@ function Hitbox.Get(character: Model, humanoid: Humanoid, root: BasePart, isLow:
 	return root.CFrame * CFrame.new(0, (top - bottom) / 2, 0), Vector3.new(size.X, top + bottom, size.Z)
 end
 
--- Returns true if no solid world geometry blocks `top` studs above `root`.
+-- Returns true if no downward-facing ceiling blocks `top` studs straight above `root`.
+-- Uses an upright Blockcast and filters out upward slopes and side walls so crouching on ramps can stand back up.
 function Hitbox.IsClearAbove(character: Model, root: BasePart, top: number): boolean
-	singleFilter[1] = character
-	overlapParams.FilterDescendantsInstances = singleFilter
-	local size = Vector3.new(root.Size.X - MARGIN, math.max(top - MARGIN, 0), root.Size.Z - MARGIN)
-	local center = root.CFrame * CFrame.new(0, (root.Size.Y + top) / 2, 0)
-	local clear = #workspace:GetPartBoundsInBox(center, size, overlapParams) == 0
-	singleFilter[1] = nil :: any
+	if top <= MARGIN then
+		return true
+	end
+	local boxHeight = math.min(MARGIN, top * 0.5)
+	local size = Vector3.new(math.max(root.Size.X - MARGIN, 0.1), boxHeight, math.max(root.Size.Z - MARGIN, 0.1))
+	local origin = CFrame.new(root.Position + Vector3.yAxis * ((root.Size.Y + boxHeight) / 2))
+	local cast = Vector3.yAxis * (top - boxHeight)
+	table.clear(ignoredList)
+	ignoredList[1] = character
+	rayParams.CollisionGroup = root.CollisionGroup
+	local clear = true
+	while true do
+		rayParams.FilterDescendantsInstances = ignoredList
+		local hit = workspace:Blockcast(origin, size, cast, rayParams)
+		if not hit then
+			break
+		end
+		local model = hit.Instance:FindFirstAncestorOfClass("Model")
+		if model and model:FindFirstChildOfClass("Humanoid") then
+			table.insert(ignoredList, model)
+			continue
+		elseif hit.Normal.Y >= -0.25 then
+			table.insert(ignoredList, hit.Instance)
+			continue
+		end
+		clear = false
+		break
+	end
+	table.clear(ignoredList)
 	return clear
 end
 
