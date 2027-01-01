@@ -27,14 +27,42 @@ A standalone Roblox/Luau showcase featuring a deterministic 60 Hz Server Authori
 3. `GameSetup` registers moves/animation slots, calls `MoveSim.AddSurroundings(MapSurroundings)`, and locks registration with `MoveSim.Lock()`.
 4. Server/client entry scripts wire remotes, combat, kits, and debug tools.
 
-## Tooling
-```powershell
-# Generate sourcemap & build
-rojo sourcemap default.project.json --output sourcemap.json
-rojo build default.project.json -o build/demo.rbxl
+## Conventions
+- `src/*/Core/` never imports `ExampleGame/`; game code plugs in through provider interfaces and config registration.
+- `src/ReplicatedStorage/Core/Shared/MoveSim/` must stay deterministic and non-yielding—use `time()` instead of `os.clock()`.
+- Line endings are LF across text, code, and config files (enforced via `.gitattributes` and `stylua.toml`).
+- Keep provider and submodule boundaries typed without `:: any` casts (reserve `:: any` for standard Luau idioms like weak-key tables and dynamic `require`).
 
-# Format, lint, and type-check
-stylua --check src
-selene src
-luau-lsp analyze --sourcemap=sourcemap.json --platform=roblox src
+## Testing
+Unit tests run standalone under Lune (`lune run tests/run.luau`) and cover pure logic, fixed-point state helpers, hit resolution, session/cooldown gates, and lifecycle/rewind math without needing Studio. Physics, raycasts, animations, replication, and client prediction/latency are verified in Studio playtests using `HitboxDebug`.
+
+## Tooling
+Tool versions are pinned in `rokit.toml` (`stylua`, `selene`, `rojo`, `luau-lsp`, and `lune`); CI also runs `actionlint` and pins the SHA-256 of the downloaded `globalTypes.None.d.luau` typedef snapshot (not vendored in the repo). The commands below match `.github/workflows/ci.yml`:
+
+```sh
+# Fetch Roblox global typedefs (verify against GLOBAL_TYPES_SHA256 in .github/workflows/ci.yml)
+curl -fsSL -o /tmp/globalTypes.None.d.luau https://luau-lsp.pages.dev/type-definitions/globalTypes.None.d.luau
+
+# Workflow lint, formatting, and static lint
+actionlint
+stylua --check src tests
+selene src tests
+
+# Sourcemap and strict type-check
+rojo sourcemap default.project.json -o /tmp/sourcemap.json
+luau-lsp analyze \
+  --sourcemap=/tmp/sourcemap.json \
+  --defs=/tmp/globalTypes.None.d.luau \
+  src
+
+# Dependency graph for the Core/ -> ExampleGame/ boundary check (CI enforces no violations)
+luau-lsp require-graph \
+  --sourcemap=/tmp/sourcemap.json \
+  --output-format=json \
+  src > /tmp/require-graph.json
+
+# MoveSim determinism check (CI fails if os.clock( appears outside comments under MoveSim/)
+# Unit tests and place build
+lune run tests/run.luau
+rojo build default.project.json -o /tmp/build.rbxl
 ```
