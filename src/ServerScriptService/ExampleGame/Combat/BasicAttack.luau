@@ -20,6 +20,8 @@ local combatEvent = Remotes.CombatEvent
 local lockedUntil: { [Player]: number } = {} -- os.clock()
 local blocks: { [Player]: number } = {} -- active block count
 local requestGen: { [Player]: number } = {} -- guards delayed startup callbacks against kit swaps/unlocks
+type PendingStartup = { gen: number, session: KitSessions.Session }
+local pendingStartup: { [Player]: PendingStartup } = {} -- active startup window that blocks ability activation
 
 export type SwingCallback = (player: Player, character: Model, hitbox: CFrame, size: Vector3, isHeld: boolean?) -> ()
 local swingCallbacks: { SwingCallback } = {}
@@ -73,6 +75,7 @@ end
 function BasicAttack.Unlock(player: Player)
 	lockedUntil[player] = nil
 	requestGen[player] = (requestGen[player] or 0) + 1
+	pendingStartup[player] = nil
 end
 
 -- Blocks basic attacks until `tracker` is cleaned.
@@ -131,9 +134,14 @@ function BasicAttack.Request(player: Player, isHeld: boolean?): boolean
 	end
 	if attack.StartupTime and attack.StartupTime > 0 then
 		local gen = (requestGen[player] or 0) + 1
+		local pending: PendingStartup = { gen = gen, session = session }
 		requestGen[player] = gen
+		pendingStartup[player] = pending
 		BasicAttack.Lock(player, attack.StartupTime)
 		task.delay(attack.StartupTime, function()
+			if pendingStartup[player] == pending then
+				pendingStartup[player] = nil
+			end
 			if
 				requestGen[player] ~= gen
 				or KitSessions.Get(player) ~= session
@@ -171,9 +179,18 @@ RunService.PreSimulation:Connect(function()
 	end
 end)
 
+KitSessions.AddAbilityGate(function(player)
+	local pending = pendingStartup[player]
+	if pending and pending.gen == requestGen[player] and pending.session == KitSessions.Get(player) then
+		return "attacking"
+	end
+	return nil
+end)
+
 Players.PlayerRemoving:Connect(function(player)
 	lockedUntil[player] = nil
 	requestGen[player] = nil
+	pendingStartup[player] = nil
 end)
 
 return BasicAttack

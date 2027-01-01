@@ -71,7 +71,22 @@ export type Session = typeof(setmetatable({} :: Fields, Session))
 
 local sessions: { [Player]: Session } = {}
 local gates: { (player: Player, character: Model) -> string? } = {}
+local abilityGates: { (player: Player, character: Model) -> string? } = {}
 local beginListeners: { (player: Player) -> () } = {}
+
+local function abilityGateReason(player: Player): string?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	for _, gate in abilityGates do
+		local reason = gate(player, character)
+		if reason then
+			return reason
+		end
+	end
+	return nil
+end
 
 local function call(callback: any, ...: any)
 	if callback then
@@ -250,6 +265,10 @@ function Session.CanActivate(self: Session, slot: number): (boolean, string?)
 	local abilityId = self._slots[slot]
 	if self.Ended then
 		return false, "session ended"
+	end
+	local abilityBlocked = abilityGateReason(self.Player)
+	if abilityBlocked then
+		return false, abilityBlocked
 	elseif not abilityId then
 		return false, "empty slot"
 	elseif self:SilenceLeft() > 0 then
@@ -426,6 +445,11 @@ function KitSessions.AddGate(gate: (player: Player, character: Model) -> string?
 	table.insert(gates, gate)
 end
 
+-- Registers a callback that blocks ability activation without entering HeldBy / BlockReason.
+function KitSessions.AddAbilityGate(gate: (player: Player, character: Model) -> string?)
+	table.insert(abilityGates, gate)
+end
+
 -- Registers a non-yielding listener called whenever any ability starts.
 function KitSessions.OnBegan(listener: (player: Player) -> ())
 	table.insert(beginListeners, listener)
@@ -470,6 +494,10 @@ function KitSessions.RequestActivate(player: Player, slot: unknown, payload: unk
 	local blocked = KitSessions.BlockReason(player)
 	if blocked then
 		return false, blocked
+	end
+	local abilityBlocked = abilityGateReason(player)
+	if abilityBlocked then
+		return false, abilityBlocked
 	end
 	local id = session._slots[slot]
 	if id and session._kit.Press then
